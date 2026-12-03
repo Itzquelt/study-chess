@@ -1264,6 +1264,9 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         selectedSquare = sqName;
         const moves = game.moves({ square: sqName, verbose: true });
         legalTargets = moves.map((m) => m.to);
+        if (isGambitSide(piece.color) && piece.type === "p") {
+          legalTargets = [...new Set([...legalTargets, ...getGambitQueenTargets(sqName)])];
+        }
       } else {
         selectedSquare = null;
         legalTargets = [];
@@ -1339,6 +1342,10 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         .filter((m) => m.to === toSq);
 
       if (!matchingMoves.length) {
+        if (isGambitPawnAt(fromSq) && getGambitQueenTargets(fromSq).includes(toSq)) {
+          finalizeGambitMove(fromSq, toSq);
+          return;
+        }
         selectedSquare = null;
         legalTargets = [];
         renderBoard();
@@ -1387,6 +1394,104 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         setBadge(`${oppName} is thinking...`, true);
         aiTimeout = setTimeout(makeAIMove, 250);
       }
+    }
+
+    // --- Hidden "AIien Gambit" easter egg ---
+    // The exact name below gets queen movement for its pawns while they still
+    // render and capture as pawns. It only runs in online matches.
+    const GAMBIT_NAME = "AIien Gambit";
+
+    function isGambitName(name) {
+      return typeof name === "string" && name.trim() === GAMBIT_NAME;
+    }
+
+    function isGambitSide(color) {
+      if (gameMode !== "online") return false;
+      if (color === playerColor) return isGambitName(onlineUsername);
+      return isGambitName(currentOpponent && currentOpponent.name);
+    }
+
+    function isGambitPawnAt(square) {
+      if (!game) return false;
+      const piece = game.get(square);
+      return !!piece && piece.type === "p" && piece.color === game.turn() && isGambitSide(piece.color);
+    }
+
+    function getGambitQueenTargets(square) {
+      const piece = game && game.get(square);
+      if (!piece || piece.type !== "p" || !isGambitSide(piece.color)) return [];
+      const shadow = new Chess(game.fen());
+      shadow.remove(square);
+      shadow.put({ type: "q", color: piece.color }, square);
+      return shadow
+        .moves({ square, verbose: true })
+        .filter((m) => {
+          // A pawn stranded on its own back rank is an invalid position.
+          if (piece.color === "w" && m.to[1] === "1") return false;
+          if (piece.color === "b" && m.to[1] === "8") return false;
+          return true;
+        })
+        .map((m) => m.to);
+    }
+
+    function applyGambitMove(fromSq, toSq, promoType) {
+      if (!game) return null;
+      const piece = game.get(fromSq);
+      if (!piece || piece.type !== "p" || !isGambitSide(piece.color)) return null;
+      const color = piece.color;
+      const isPromotion = (color === "w" && toSq[1] === "8") || (color === "b" && toSq[1] === "1");
+
+      game.remove(fromSq);
+      game.put({ type: "q", color }, fromSq);
+      const move = game.move({
+        from: fromSq,
+        to: toSq,
+        promotion: isPromotion ? (promoType || "q") : undefined
+      });
+      if (!move) {
+        game.remove(fromSq);
+        game.put({ type: "p", color }, fromSq);
+        return null;
+      }
+
+      if (!isPromotion) {
+        const landed = game.get(toSq);
+        if (landed && landed.type === "q") {
+          game.remove(toSq);
+          game.put({ type: "p", color }, toSq);
+        }
+      }
+
+      // Rebuild check/mate/draw state from the pawn-shaped board.
+      game.load(game.fen());
+      return move;
+    }
+
+    function finalizeGambitMove(fromSq, toSq) {
+      if (!game || !gameStarted || !canMove || game.game_over()) return;
+      const move = applyGambitMove(fromSq, toSq, "q");
+      selectedSquare = null;
+      legalTargets = [];
+
+      if (!move) {
+        renderBoard();
+        return;
+      }
+
+      clearAnnotations();
+      lastMoveSquares = [move.from, move.to];
+      canMove = false;
+
+      if (gameMode === "online" && onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
+        onlineSocket.send(JSON.stringify({ t: "m", f: fromSq, to: toSq, p: "q" }));
+      }
+
+      renderBoard();
+      updateStatus();
+      if (game.game_over()) return;
+
+      const oppName = currentOpponent ? currentOpponent.name : "Opponent";
+      setBadge(`Waiting for ${oppName}...`, true);
     }
 
     // --- Question Bank, Study Sets Library & CSV Parsing ---
@@ -1845,7 +1950,10 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
 
     function handleRemoteMove(msg) {
       if (!game || !gameStarted || gameMode !== "online") return;
-      const move = game.move({ from: msg.f, to: msg.to, promotion: msg.p || "q" });
+      let move = game.move({ from: msg.f, to: msg.to, promotion: msg.p || "q" });
+      if (!move && isGambitName(currentOpponent && currentOpponent.name)) {
+        move = applyGambitMove(msg.f, msg.to, msg.p || "q");
+      }
       if (!move) return;
 
       clearAnnotations();
