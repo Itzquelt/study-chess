@@ -6747,9 +6747,9 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       showOnlineSubView("online-view-lobby");
     });
 
-    function getWsEndpoint() {
+    function getRoomWsUrl(code) {
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      return `${proto}//${location.host}/ws`;
+      return `${proto}//${location.host}/room/${code}`;
     }
 
     function createOnlineRoom(bankRaw, setName) {
@@ -6761,36 +6761,29 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       showOnlineSubView("online-view-waiting");
 
       try {
-        onlineSocket = new WebSocket(`${getWsEndpoint()}?room=${code}&role=host`);
+        onlineSocket = new WebSocket(getRoomWsUrl(code));
       } catch (e) {
         document.getElementById("online-create-error").textContent = "WebSocket server unavailable on this host.";
         return;
       }
 
       onlineSocket.onopen = () => {
-        onlineSocket.send(JSON.stringify({ t: "host_init", user: onlineUsername, bank: bankRaw }));
+        onlineSocket.send(JSON.stringify({ t: "create", name: onlineUsername, set: bankRaw }));
         onlinePingTimer = setInterval(() => {
           if (onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
-            onlineSocket.send(JSON.stringify({ t: "ping" }));
+            onlineSocket.send("ping");
           }
         }, 15000);
       };
 
       onlineSocket.onmessage = (ev) => {
+        if (ev.data === "pong") return;
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
-        if (msg.t === "guest_joined") {
-          const hostColor = Math.random() < 0.5 ? "w" : "b";
-          const guestColor = hostColor === "w" ? "b" : "w";
-          onlineSocket.send(JSON.stringify({
-            t: "start",
-            hostUser: onlineUsername,
-            guestUser: msg.user || "Guest",
-            hostColor,
-            guestColor,
-            bank: bankRaw
-          }));
-          startOnlineMatch(hostColor, msg.user || "Opponent", bankRaw);
+        if (msg.t === "start") {
+          startOnlineMatch(msg.color || "w", msg.opp || "Opponent", msg.set || bankRaw);
+        } else if (msg.t === "err") {
+          document.getElementById("online-create-error").textContent = msg.msg || "Could not create room.";
         } else {
           handleOnlineSocketMessage(msg);
         }
@@ -6803,34 +6796,35 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
 
     document.getElementById("submit-join-btn").addEventListener("click", () => {
       const code = document.getElementById("join-room-code").value.trim().toUpperCase();
-      if (code.length < 4) {
-        document.getElementById("online-join-error").textContent = "Enter a valid room code.";
+      if (code.length !== 5) {
+        document.getElementById("online-join-error").textContent = "Enter a valid 5-character room code.";
         return;
       }
       onlineRoomCode = code;
       closeOnlineSocket(false);
 
       try {
-        onlineSocket = new WebSocket(`${getWsEndpoint()}?room=${code}&role=guest`);
+        onlineSocket = new WebSocket(getRoomWsUrl(code));
       } catch (e) {
         document.getElementById("online-join-error").textContent = "Unable to connect to room.";
         return;
       }
 
       onlineSocket.onopen = () => {
-        onlineSocket.send(JSON.stringify({ t: "join", user: onlineUsername }));
+        onlineSocket.send(JSON.stringify({ t: "join", name: onlineUsername }));
         onlinePingTimer = setInterval(() => {
           if (onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
-            onlineSocket.send(JSON.stringify({ t: "ping" }));
+            onlineSocket.send("ping");
           }
         }, 15000);
       };
 
       onlineSocket.onmessage = (ev) => {
+        if (ev.data === "pong") return;
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.t === "start") {
-          startOnlineMatch(msg.guestColor || "b", msg.hostUser || "Host", msg.bank || "");
+          startOnlineMatch(msg.color || "b", msg.opp || "Host", msg.set || "");
         } else if (msg.t === "err") {
           document.getElementById("online-join-error").textContent = msg.msg || "Room not found.";
         } else {
