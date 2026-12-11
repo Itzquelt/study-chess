@@ -4622,15 +4622,7 @@
     function queuePremoveWithGate(fromSq, toSq, promoType = "q") {
       if (!canQueuePremoveNow()) return;
 
-      // If no questions exist in the active bank, lock in immediately
-      if (!questionBank.length) {
-        queuedPremove = { from: fromSq, to: toSq, promotion: promoType };
-        pendingPremove = null;
-        premoveGateActive = false;
-        setBadge("⚡ Premove Queued (Esc to Clear)", false);
-        renderBoard();
-        return;
-      }
+      const pool = getActiveQuestionPool();
 
       // Mandatory Question Gate BEFORE the premove is locked in
       pendingPremove = { from: fromSq, to: toSq, promotion: promoType };
@@ -4638,15 +4630,15 @@
       setBadge("⚡ Answer to Lock In Premove", true);
 
       let idx;
-      if (questionBank.length === 1) {
+      if (pool.length === 1) {
         idx = 0;
       } else {
         do {
-          idx = Math.floor(Math.random() * questionBank.length);
+          idx = Math.floor(Math.random() * pool.length);
         } while (idx === lastQuestionIndex);
       }
       lastQuestionIndex = idx;
-      const item = questionBank[idx];
+      const item = pool[idx];
 
       const quizBox = document.getElementById("quiz-box");
       const qText = document.getElementById("q-text");
@@ -4677,9 +4669,32 @@
       const allBtns = document.querySelectorAll("#q-options .opt-btn");
       allBtns.forEach((b) => (b.disabled = true));
 
-      if (!canQueuePremoveNow() || !pendingPremove) {
-        pendingPremove = null;
-        premoveGateActive = false;
+      const pm = pendingPremove;
+      pendingPremove = null;
+      premoveGateActive = false;
+
+      if (!game || !gameStarted || game.game_over() || !pm) return;
+
+      // If opponent already moved while answering the Premove Question Gate
+      if (game.turn() === playerColor) {
+        if (isCorrect) {
+          btnEl.classList.add("correct-highlight");
+          streak++;
+          updateStreakDisplay();
+          queuedPremove = pm;
+          processTurnAfterOpponentMove();
+        } else {
+          btnEl.classList.add("wrong-highlight");
+          streak = 0;
+          updateStreakDisplay();
+          fb.style.color = "#fda4af";
+          fb.textContent = "Incorrect! Premove rejected — loading a new question in 1.4s...";
+          const bar = document.getElementById("countdown-bar");
+          const fill = bar.querySelector(".progress-bar");
+          bar.style.display = "block";
+          fill.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: 1400, easing: "linear" });
+          swapTimer = setTimeout(() => askQuestion(), 1400);
+        }
         return;
       }
 
@@ -4688,10 +4703,7 @@
         streak++;
         updateStreakDisplay();
 
-        queuedPremove = pendingPremove;
-        pendingPremove = null;
-        premoveGateActive = false;
-
+        queuedPremove = pm;
         fb.style.color = "#4ade80";
         fb.textContent = `Correct! Premove locked in (${queuedPremove.from.toUpperCase()} → ${queuedPremove.to.toUpperCase()}). Right-click or Esc to clear.`;
         setBadge("⚡ Premove Queued (Esc to Clear)", false);
@@ -4701,9 +4713,6 @@
         streak = 0;
         updateStreakDisplay();
 
-        // Reject and cancel the premove attempt
-        pendingPremove = null;
-        premoveGateActive = false;
         selectedSquare = null;
         legalTargets = [];
 
@@ -4723,12 +4732,13 @@
         return;
       }
 
-      if (premoveGateActive || pendingPremove) {
-        pendingPremove = null;
-        premoveGateActive = false;
-      }
-
       if (gameMode === "coach") updateCoachGuidance();
+
+      // Keep the active Premove Question Gate open if the player is currently answering it
+      if (premoveGateActive && pendingPremove) {
+        setBadge("⚡ Answer to Unlock Move", true);
+        return;
+      }
 
       if (queuedPremove) {
         const pm = queuedPremove;
@@ -4756,7 +4766,7 @@
           renderBoard();
           askQuestion();
           const fb = document.getElementById("feedback");
-          if (fb && questionBank.length > 0) {
+          if (fb) {
             fb.style.color = "#fbbf24";
             fb.textContent = "Queued premove canceled (illegal after opponent's move).";
           }
@@ -6853,9 +6863,27 @@
       return true;
     }
 
+    const DEFAULT_QUESTIONS = [
+      { q: "Which piece can jump over other pieces?", correct: "Knight", options: ["Knight", "Bishop", "Rook", "Queen"] },
+      { q: "How many squares are on a standard chessboard?", correct: "64", options: ["64", "32", "48", "81"] },
+      { q: "Which pawn move allows capturing a pawn that just advanced two squares?", correct: "En passant", options: ["En passant", "Castling", "Promotion", "Fianchetto"] },
+      { q: "What is it called when a player has no legal moves and is not in check?", correct: "Stalemate", options: ["Stalemate", "Checkmate", "Perpetual check", "Zugzwang"] },
+      { q: "Which piece can only move on squares of one color?", correct: "Bishop", options: ["Bishop", "Rook", "Knight", "King"] },
+      { q: "What is the minimum number of moves required for Fool's Mate?", correct: "2 moves", options: ["2 moves", "3 moves", "4 moves", "5 moves"] }
+    ];
+
+    function getActiveQuestionPool() {
+      return questionBank.length > 0 ? questionBank : DEFAULT_QUESTIONS;
+    }
+
     function initQuestionBank() {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-      questionBank = [];
+      let saved = "";
+      try { saved = localStorage.getItem(STORAGE_KEY) || ""; } catch (e) {}
+      if (saved && loadBankFromText(saved, false)) {
+        document.getElementById("bank-input").value = saved;
+        return;
+      }
+      questionBank = [...DEFAULT_QUESTIONS];
       updateBankCount();
     }
 
@@ -6916,7 +6944,14 @@
           }
         }
       } catch (e) {}
-      return [];
+      cachedStudySets = [
+        {
+          name: "Chess Fundamentals (Built-In)",
+          tag: "Starter",
+          content: DEFAULT_QUESTIONS.map((item) => [item.q, item.correct, ...item.options.filter((o) => o !== item.correct)].join(" | ")).join("\n")
+        }
+      ];
+      return cachedStudySets;
     }
 
     const setsModal = document.getElementById("sets-modal");
@@ -6955,13 +6990,7 @@
       if (!game || !gameStarted || game.game_over()) return;
       if (gameMode === "online" && game.turn() !== playerColor) return;
 
-      if (!questionBank.length) {
-        canMove = true;
-        setBadge("Board Unlocked!", false);
-        document.getElementById("quiz-box").style.display = "none";
-        return;
-      }
-
+      const pool = getActiveQuestionPool();
       canMove = false;
       const turnLabel = gameMode === "pvp"
         ? `${game.turn() === "w" ? "White" : "Black"}: Answer to Move`
@@ -6969,15 +6998,15 @@
       setBadge(turnLabel, true);
 
       let idx;
-      if (questionBank.length === 1) {
+      if (pool.length === 1) {
         idx = 0;
       } else {
         do {
-          idx = Math.floor(Math.random() * questionBank.length);
+          idx = Math.floor(Math.random() * pool.length);
         } while (idx === lastQuestionIndex);
       }
       lastQuestionIndex = idx;
-      const item = questionBank[idx];
+      const item = pool[idx];
 
       const quizBox = document.getElementById("quiz-box");
       const qText = document.getElementById("q-text");
