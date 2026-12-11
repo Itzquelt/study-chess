@@ -644,6 +644,74 @@
       flex-shrink: 0;
     }
 
+    /* Chess Clocks & Time Control Picker */
+    .pclock {
+      font-family: 'Silkscreen', monospace;
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: 0.03em;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: #090d1a;
+      border: 1px solid #283763;
+      color: #94a3b8;
+      flex-shrink: 0;
+      min-width: 68px;
+      text-align: center;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .pclock.active-clock {
+      background: #172554;
+      border-color: var(--accent-cyan);
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+    }
+    .pclock.low-time {
+      background: #450a0a;
+      border-color: #f87171;
+      color: #fecaca;
+      animation: clockPulse 0.85s infinite;
+    }
+    @keyframes clockPulse {
+      50% { opacity: 0.65; }
+    }
+
+    .tc-picker-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #0b1021;
+      border: 1px solid #222f54;
+      border-radius: 11px;
+      padding: 9px 12px;
+      margin-bottom: 14px;
+      text-align: left;
+    }
+    .tc-picker-row label {
+      font-size: 13px;
+      font-weight: 800;
+      color: #cbd5e1;
+      white-space: nowrap;
+    }
+    .tc-select {
+      flex: 1;
+      min-width: 0;
+      background: #182342;
+      color: #ffffff;
+      border: 1px solid #2f4070;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      outline: none;
+      cursor: pointer;
+    }
+    .tc-select:focus {
+      border-color: var(--accent-cyan);
+    }
+
     /* Board + Post-Game Evaluation Bar Container */
     .board-eval-row {
       display: flex;
@@ -2216,6 +2284,11 @@
         <h2 id="modal-title">Play vs. AI</h2>
         <p id="modal-subtitle">Choose a difficulty tier to pick your challenger:</p>
 
+        <div class="tc-picker-row">
+          <label for="tc-select-ai">⏱ Time Control</label>
+          <select id="tc-select-ai" class="tc-select" onchange="setSelectedTimeControl(this.value)"></select>
+        </div>
+
         <button type="button" class="diff-choice-btn" onclick="openTierMenu('beginner')">
           <div class="diff-text">
             <span class="diff-title">🟢 Beginner (600–800 Elo)</span>
@@ -2495,6 +2568,10 @@
       <div id="online-view-create" style="display: none;">
         <h2>Choose a Study Set</h2>
         <p>Both players will answer questions from this set during the match.</p>
+        <div class="tc-picker-row">
+          <label for="tc-select-online">⏱ Time Control</label>
+          <select id="tc-select-online" class="tc-select" onchange="setSelectedTimeControl(this.value)"></select>
+        </div>
         <div class="sets-list" id="online-sets-list"></div>
         <div class="inline-error" id="online-create-error"></div>
         <button type="button" class="action-btn outline" id="online-create-back-btn" style="margin: 0;">Back</button>
@@ -2575,6 +2652,11 @@
     <div class="modal-card">
       <h2>Choose a Study Set</h2>
       <p id="sp-set-subtitle">Pick a set from the library or drop your own CSV file:</p>
+
+      <div class="tc-picker-row" id="sp-tc-row">
+        <label for="tc-select-sp">⏱ Time Control</label>
+        <select id="tc-select-sp" class="tc-select" onchange="setSelectedTimeControl(this.value)"></select>
+      </div>
 
       <div class="sets-list" id="sp-sets-list"></div>
 
@@ -3626,6 +3708,128 @@
       setTimeout(() => renderArrows(), 40);
     });
 
+    // --- Chess Clocks & Timed Gamemodes ---
+    const TIME_CONTROLS = [
+      { key: "untimed", label: "Untimed (No Clock)", baseMs: 0, incMs: 0 },
+      { key: "1+0", label: "1 min • Bullet (1+0)", baseMs: 60 * 1000, incMs: 0 },
+      { key: "1+1", label: "1+1 • Bullet", baseMs: 60 * 1000, incMs: 1000 },
+      { key: "2+1", label: "2+1 • Bullet", baseMs: 2 * 60 * 1000, incMs: 1000 },
+      { key: "3+0", label: "3 min • Blitz (3+0)", baseMs: 3 * 60 * 1000, incMs: 0 },
+      { key: "3+2", label: "3+2 • Blitz", baseMs: 3 * 60 * 1000, incMs: 2000 },
+      { key: "5+0", label: "5 min • Blitz (5+0)", baseMs: 5 * 60 * 1000, incMs: 0 },
+      { key: "5+3", label: "5+3 • Blitz", baseMs: 5 * 60 * 1000, incMs: 3000 },
+      { key: "10+5", label: "10+5 • Rapid", baseMs: 10 * 60 * 1000, incMs: 5000 },
+      { key: "15+5", label: "15+5 • Rapid", baseMs: 15 * 60 * 1000, incMs: 5000 }
+    ];
+
+    let selectedTimeControlKey = "untimed";
+    let activeTimeControl = TIME_CONTROLS[0];
+    let clocks = { w: 0, b: 0 };
+    let clockInterval = null;
+    let lastClockTick = 0;
+
+    function getTimeControlByKey(key) {
+      return TIME_CONTROLS.find((tc) => tc.key === key) || TIME_CONTROLS[0];
+    }
+
+    function setSelectedTimeControl(key) {
+      selectedTimeControlKey = getTimeControlByKey(key).key;
+      ["tc-select-ai", "tc-select-online", "tc-select-sp"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.value !== selectedTimeControlKey) el.value = selectedTimeControlKey;
+      });
+    }
+
+    (function populateTimeControlDropdowns() {
+      ["tc-select-ai", "tc-select-online", "tc-select-sp"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = TIME_CONTROLS.map(
+          (tc) => `<option value="${tc.key}">${tc.label}</option>`
+        ).join("");
+        el.value = selectedTimeControlKey;
+      });
+    })();
+
+    function formatClockMs(ms) {
+      const clamped = Math.max(0, ms);
+      const totalSeconds = Math.floor(clamped / 1000);
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      if (clamped < 10000) {
+        const tenths = Math.floor((clamped % 1000) / 100);
+        return `0:${String(secs).padStart(2, "0")}.${tenths}`;
+      }
+      return `${mins}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function stopMatchClock() {
+      if (clockInterval) {
+        clearInterval(clockInterval);
+        clockInterval = null;
+      }
+    }
+
+    function initMatchClock(tcKey = selectedTimeControlKey) {
+      stopMatchClock();
+      activeTimeControl = getTimeControlByKey(tcKey);
+      clocks = { w: activeTimeControl.baseMs, b: activeTimeControl.baseMs };
+      if (activeTimeControl.baseMs > 0) {
+        startMatchClock();
+      }
+    }
+
+    function applyClockIncrement(color) {
+      if (!activeTimeControl || activeTimeControl.baseMs <= 0 || !activeTimeControl.incMs) return;
+      clocks[color] += activeTimeControl.incMs;
+      updateClockDisplays();
+    }
+
+    function startMatchClock() {
+      stopMatchClock();
+      if (!activeTimeControl || activeTimeControl.baseMs <= 0) return;
+      lastClockTick = Date.now();
+      clockInterval = setInterval(() => {
+        if (!game || !gameStarted || game.game_over() || !["ai", "pvp", "coach", "online"].includes(gameMode)) {
+          stopMatchClock();
+          return;
+        }
+        const now = Date.now();
+        const dt = now - lastClockTick;
+        lastClockTick = now;
+
+        const turn = game.turn();
+        clocks[turn] = Math.max(0, clocks[turn] - dt);
+        updateClockDisplays();
+
+        if (clocks[turn] <= 0) {
+          stopMatchClock();
+          closePromotionModal();
+          const winnerSide = turn === "w" ? "Black" : "White";
+          if (gameMode === "online" && onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
+            onlineSocket.send(JSON.stringify({ t: "timeout", loser: turn }));
+          }
+          SFX.end();
+          document.getElementById("status").textContent = `Time out! ${winnerSide} wins on time!`;
+          handleMatchFinished(`${winnerSide} wins on time!`, winnerSide);
+        }
+      }, 100);
+    }
+
+    function updateClockDisplays() {
+      if (!activeTimeControl || activeTimeControl.baseMs <= 0) return;
+      const isLive = game && gameStarted && !game.game_over() && ["ai", "pvp", "coach", "online"].includes(gameMode);
+      const turn = game ? game.turn() : "w";
+
+      ["w", "b"].forEach((c) => {
+        const el = document.querySelector(`.pclock[data-clock-color="${c}"]`);
+        if (!el) return;
+        el.textContent = formatClockMs(clocks[c]);
+        el.classList.toggle("active-clock", !!(isLive && turn === c));
+        el.classList.toggle("low-time", clocks[c] > 0 && clocks[c] <= 15000);
+      });
+    }
+
     // --- Player Bars ---
     function updatePlayerBars(aiThinking = false) {
       const viewColor = getBoardOrientation();
@@ -3762,7 +3966,15 @@
         sideTag.className = "side-tag";
         sideTag.textContent = c === "w" ? "White" : "Black";
 
-        el.append(av, meta, think, sideTag);
+        if (activeTimeControl && activeTimeControl.baseMs > 0 && !["explorer", "review"].includes(gameMode)) {
+          const clockEl = document.createElement("span");
+          clockEl.className = `pclock${!isOver && turnColor === c ? " active-clock" : ""}${clocks[c] > 0 && clocks[c] <= 15000 ? " low-time" : ""}`;
+          clockEl.dataset.clockColor = c;
+          clockEl.textContent = formatClockMs(clocks[c]);
+          el.append(av, meta, think, clockEl, sideTag);
+        } else {
+          el.append(av, meta, think, sideTag);
+        }
       }
 
       paintBar(document.getElementById("pTop"), topColor);
@@ -4387,7 +4599,10 @@
       canMove = false;
 
       if (gameMode === "online" && onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
-        onlineSocket.send(JSON.stringify({ t: "m", f: fromSq, to: toSq, p: promoType }));
+        onlineSocket.send(JSON.stringify({
+          t: "m", f: fromSq, to: toSq, p: promoType,
+          tc: activeTimeControl.key, wMs: clocks.w, bMs: clocks.b
+        }));
       }
 
       recordAndAnalyzeMove(fenBefore, move, true);
@@ -4395,6 +4610,7 @@
       afterMoveEffects(move, moverColor);
       updateStatus();
       if (game.game_over()) return;
+      applyClockIncrement(moverColor);
 
       if (gameMode === "pvp") {
         askQuestion();
@@ -4522,7 +4738,10 @@
       canMove = false;
 
       if (gameMode === "online" && onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
-        onlineSocket.send(JSON.stringify({ t: "m", f: fromSq, to: toSq, p: "q" }));
+        onlineSocket.send(JSON.stringify({
+          t: "m", f: fromSq, to: toSq, p: "q",
+          tc: activeTimeControl.key, wMs: clocks.w, bMs: clocks.b
+        }));
       }
 
       recordAndAnalyzeMove(fenBefore, move, true);
@@ -4530,6 +4749,7 @@
       afterMoveEffects(move, moverColor);
       updateStatus();
       if (game.game_over()) return;
+      applyClockIncrement(moverColor);
 
       const oppName = currentOpponent ? currentOpponent.name : "Opponent";
       setBadge(`Waiting for ${oppName}...`, true);
@@ -5238,6 +5458,7 @@
       updateStatus();
 
       if (!game.game_over()) {
+        applyClockIncrement(aiColor);
         if (gameMode === "coach") updateCoachGuidance();
         askQuestion();
       }
@@ -5251,6 +5472,7 @@
       if (aiTimeout) { clearTimeout(aiTimeout); aiTimeout = null; }
       if (unlockTimeout) { clearTimeout(unlockTimeout); unlockTimeout = null; }
       if (endGameTimeout) { clearTimeout(endGameTimeout); endGameTimeout = null; }
+      stopMatchClock();
       dismissMovePopup();
     }
 
@@ -5315,6 +5537,7 @@
       document.getElementById("resign-btn").style.display = "inline-flex";
       document.getElementById("side-label").textContent = `You play as ${playerColor === "w" ? "White" : "Black"} vs ${opp.name}`;
 
+      initMatchClock(selectedTimeControlKey);
       renderBoard();
       updateStatus();
 
@@ -5362,6 +5585,7 @@
       document.getElementById("resign-btn").style.display = "inline-flex";
       document.getElementById("side-label").textContent = "Local 1v1 • Pass & Play";
 
+      initMatchClock(selectedTimeControlKey);
       renderBoard();
       updatePlayerBars(false);
       updateStatus();
@@ -5583,6 +5807,7 @@
 
     function enterGameReview() {
       if (!gameMoveRecords.length) return;
+      stopMatchClock();
       document.getElementById("difficulty-modal").classList.remove("active");
       gameMode = "review";
       canMove = false;
@@ -6615,7 +6840,7 @@
       }
 
       onlineSocket.onopen = () => {
-        onlineSocket.send(JSON.stringify({ t: "create", name: onlineUsername, set: bankRaw }));
+        onlineSocket.send(JSON.stringify({ t: "create", name: onlineUsername, set: bankRaw, tc: selectedTimeControlKey }));
         onlinePingTimer = setInterval(() => {
           if (onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
             onlineSocket.send("ping");
@@ -6628,7 +6853,7 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.t === "start") {
-          startOnlineMatch(msg.color || "w", msg.opp || "Opponent", msg.set || bankRaw);
+          startOnlineMatch(msg.color || "w", msg.opp || "Opponent", msg.set || bankRaw, msg.tc || selectedTimeControlKey);
         } else if (msg.t === "err") {
           document.getElementById("online-create-error").textContent = msg.msg || "Could not create room.";
         } else {
@@ -6671,7 +6896,7 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.t === "start") {
-          startOnlineMatch(msg.color || "b", msg.opp || "Host", msg.set || "");
+          startOnlineMatch(msg.color || "b", msg.opp || "Host", msg.set || "", msg.tc || "untimed");
         } else if (msg.t === "err") {
           document.getElementById("online-join-error").textContent = msg.msg || "Room not found.";
         } else {
@@ -6684,7 +6909,7 @@
       };
     });
 
-    function startOnlineMatch(myColor, oppName, bankRaw) {
+    function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed") {
       if (typeof Chess === "undefined") {
         alert("Chess engine is still loading, please try again in a moment.");
         return;
@@ -6731,6 +6956,7 @@
       document.getElementById("side-label").textContent =
         `Online 1v1 (${playerColor === "w" ? "White" : "Black"}) vs ${oppName}${frozenSquare ? ` • ❄️ ${frozenSquare.toUpperCase()} Frozen` : ""}`;
 
+      initMatchClock(tcKey);
       renderBoard();
       updatePlayerBars(false);
       updateStatus();
@@ -6757,12 +6983,32 @@
         if (frozenSquare && move.to === frozenSquare) frozenSquare = null;
         lastMoveSquares = [move.from, move.to];
         recordAndAnalyzeMove(fenBefore, move, false);
+
+        if (msg.tc && activeTimeControl.key !== msg.tc) {
+          initMatchClock(msg.tc);
+          updatePlayerBars(false);
+        }
+        if (typeof msg.wMs === "number" && typeof msg.bMs === "number") {
+          clocks.w = msg.wMs;
+          clocks.b = msg.bMs;
+          updateClockDisplays();
+        } else if (!game.game_over()) {
+          applyClockIncrement(moverColor);
+        }
+
         renderBoard();
         afterMoveEffects(move, moverColor);
         updateStatus();
 
         if (!game.game_over()) {
           askQuestion();
+        }
+      } else if (msg.t === "timeout") {
+        if (gameStarted) {
+          stopMatchClock();
+          const winnerSide = msg.loser === "w" ? "Black" : "White";
+          document.getElementById("status").textContent = `Time out! ${winnerSide} wins on time!`;
+          handleMatchFinished(`${winnerSide} wins on time!`, winnerSide);
         }
       } else if (msg.t === "resign" || msg.t === "leave") {
         if (gameStarted) {
@@ -7032,6 +7278,7 @@
       document.getElementById("side-label").textContent =
         `Coach Mode (${playerColor === "w" ? "White" : "Black"}) vs ${opp.name}`;
 
+      initMatchClock(selectedTimeControlKey);
       renderBoard();
       updatePlayerBars(false);
       updateStatus();
