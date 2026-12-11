@@ -1429,6 +1429,9 @@
       text-align: center;
       background: #0b1021;
       cursor: pointer;
+      opacity: 1;
+      pointer-events: auto;
+      user-select: none;
       transition: all 0.2s;
       margin-bottom: 10px;
     }
@@ -2716,6 +2719,7 @@
     function showLandingView() {
       if (typeof closeOnlineSocket === "function") closeOnlineSocket(false);
       if (typeof clearAllTimers === "function") clearAllTimers();
+      if (typeof setBankLocked === "function") setBankLocked(false);
       gameStarted = false;
       canMove = false;
       document.getElementById("game-view").classList.remove("active");
@@ -3364,7 +3368,7 @@
 
     // --- Opponents Roster Sorted into Beginner, Intermediate, Grandmaster (GM), Legend, Final Boss ---
     const AVATAR_FOLDER = "avatars";
-    const SETS_FOLDER = "sets";
+    const SETS_FOLDER = "public/sets";
 
     const TIERS = {
       beginner: {
@@ -3428,7 +3432,7 @@
             name: "Bobby Fischer",
             title: "World Champion • Peak 2785 • Crystal Precision & Harmony",
             avatar: "Bobby Fischer.jpg",
-            avatarPath: "avatar/Bobby Fischer.jpg",
+            avatarPath: "avatars/Bobby Fischer.jpg",
             elo: 2920,
             noise: 2,
             style: "fischer"
@@ -3437,7 +3441,7 @@
             name: "Mikhail Tal",
             title: "World Champion • Magician from Riga • Sacrificial Attack",
             avatar: "Mikhail Tal.jpg",
-            avatarPath: "avatar/Mikhail Tal.jpg",
+            avatarPath: "avatars/Mikhail Tal.jpg",
             elo: 2910,
             noise: 3,
             style: "tal"
@@ -4623,6 +4627,10 @@
       if (!canQueuePremoveNow()) return;
 
       const pool = getActiveQuestionPool();
+      if (!pool.length) {
+        setBadge("Load a CSV set first!", true);
+        return;
+      }
 
       // Mandatory Question Gate BEFORE the premove is locked in
       pendingPremove = { from: fromSq, to: toSq, promotion: promoType };
@@ -5831,6 +5839,7 @@
       document.getElementById("coach-panel").style.display = "none";
       document.getElementById("quiz-panel").style.display = "block";
       document.getElementById("bank-panel").style.display = "block";
+      setBankLocked(false);
       document.getElementById("review-btn").style.display = "none";
       document.getElementById("eval-toggle-btn").style.display = "none";
       evalBarVisible = false;
@@ -6201,6 +6210,7 @@
     }
 
     function exitGameReview() {
+      gameMode = "postgame";
       document.getElementById("review-panel").style.display = "none";
       document.getElementById("quiz-panel").style.display = "block";
       reviewBestArrow = null;
@@ -6449,9 +6459,9 @@
         });
       }
 
-      // Generate all possible Black opening courses (different indexing for variety)
+      // Generate all possible Black opening courses
       for (let i = 0; i < validPool.length; i++) {
-        const base = validPool[(i * 3 + 7) % validPool.length];
+        const base = validPool[i];
         const title = `${base.eco} — ${base.name}`;
         const maxPlies = Math.min(base.moves.length, 12);
         const movesSlice = base.moves.slice(0, maxPlies);
@@ -6786,8 +6796,13 @@
     }
 
     // =========================================================================
-    // 6. QUESTION BANK, CSV LOADER & QUIZ ENGINE
+    // 6. QUESTION BANK, RFC-4180 CSV LOADER & QUIZ ENGINE
     // =========================================================================
+    const BANK_NAME_KEY = "stellarr_bank_name_v1";
+    let activeBankName = "";
+    let activeBankRaw = "";
+    let hasCustomBank = false;
+
     function escapeHtml(str) {
       return String(str)
         .replace(/&/g, "&amp;")
@@ -6796,115 +6811,294 @@
         .replace(/"/g, "&quot;");
     }
 
-    function parseLineToQuestion(line) {
-      const trimmed = line.trim();
-      if (!trimmed) return null;
-      const parts = trimmed.includes("|")
-        ? trimmed.split("|").map((s) => s.trim())
-        : parseCsvRow(trimmed);
+    // RFC-4180 State-Machine CSV Parser (handles commas, "" escaped quotes, and multi-line quoted cells)
+    function parseCsvRecords(rawText) {
+      const text = String(rawText || "").replace(/^\uFEFF/, "");
+      const records = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
 
-      if (parts.length < 3) return null;
-      const [q, correct, ...wrongs] = parts;
-      const cleanWrongs = wrongs.filter(Boolean);
-      if (!q || !correct || !cleanWrongs.length) return null;
-      return { q, correct, options: [correct, ...cleanWrongs] };
-    }
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
 
-    function parseCsvRow(row) {
-      const out = [];
-      let cur = "", inQuotes = false;
-      for (let i = 0; i < row.length; i++) {
-        const ch = row[i];
-        if (ch === '"') {
-          if (inQuotes && row[i + 1] === '"') { cur += '"'; i++; }
-          else inQuotes = !inQuotes;
-        } else if (ch === "," && !inQuotes) {
-          out.push(cur.trim());
-          cur = "";
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            field += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            field += ch;
+          }
         } else {
-          cur += ch;
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            row.push(field.trim());
+            field = "";
+          } else if (ch === "\r" && next === "\n") {
+            row.push(field.trim());
+            records.push(row);
+            row = [];
+            field = "";
+            i++;
+          } else if (ch === "\n" || ch === "\r") {
+            row.push(field.trim());
+            records.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += ch;
+          }
         }
       }
-      out.push(cur.trim());
-      return out;
+
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        records.push(row);
+      }
+
+      return records.filter((r) => r.some((cell) => cell !== ""));
+    }
+
+    function isHeaderRow(cells) {
+      if (!cells || cells.length < 2) return false;
+      const joined = cells.slice(0, 6).join(" ").toLowerCase();
+      const c0 = cells[0].toLowerCase();
+      const c1 = (cells[1] || "").toLowerCase();
+      if (/^(question|question\s*#|question\s*text|prompt|term|card)$/.test(c0)) return true;
+      if (/question/.test(c0) && /(answer|correct|wrong|option|choice|definition)/.test(joined)) return true;
+      if (/question\s*text/.test(c1) && /answer/.test(joined)) return true;
+      return false;
     }
 
     function parseBankText(rawText) {
-      const lines = rawText.split(/\r?\n/);
+      const trimmedInput = String(rawText || "").trim();
+      if (!trimmedInput) return [];
+
+      // Support pipe-delimited manual lines when input uses unquoted "|" without CSV commas
+      const usePipeMode = trimmedInput.includes("|") && !trimmedInput.includes(",") && !trimmedInput.includes('"');
+      const rows = usePipeMode
+        ? trimmedInput.split(/\r?\n/).map((line) => line.split("|").map((s) => s.trim())).filter((r) => r.some(Boolean))
+        : parseCsvRecords(trimmedInput);
+
+      if (!rows.length) return [];
+
+      let startIdx = 0;
+      let isBlooketFormat = false;
+
+      if (isHeaderRow(rows[0])) {
+        const hdr = rows[0].map((h) => h.toLowerCase());
+        if (hdr.includes("question text") && (hdr.includes("answer 1") || hdr.includes("correct answer(s)"))) {
+          isBlooketFormat = true;
+        }
+        startIdx = 1;
+      } else if (rows[0].length >= 8 && /^\d+$/.test(rows[0][0]) && /^[1-4](\s*,\s*[1-4])*$/.test(rows[0][7])) {
+        isBlooketFormat = true;
+      }
+
       const parsed = [];
-      lines.forEach((line, idx) => {
-        if (idx === 0 && /question/i.test(line) && /answer/i.test(line)) return;
-        const item = parseLineToQuestion(line);
-        if (item) parsed.push(item);
-      });
+      const twoColumnDrafts = [];
+
+      for (let i = startIdx; i < rows.length; i++) {
+        const parts = rows[i];
+        if (!parts || parts.length < 2) continue;
+
+        if (isBlooketFormat && parts.length >= 6) {
+          const q = (parts[1] || "").trim();
+          const candidates = [parts[2], parts[3], parts[4], parts[5]].map((s) => (s || "").trim()).filter(Boolean);
+          const correctRaw = (parts[7] || "").trim();
+          if (!q || candidates.length < 2) continue;
+
+          let correct = "";
+          const firstCorrectIdx = parseInt(correctRaw.split(",")[0], 10);
+          if (!Number.isNaN(firstCorrectIdx) && firstCorrectIdx >= 1 && firstCorrectIdx <= 4 && parts[firstCorrectIdx + 1]) {
+            correct = parts[firstCorrectIdx + 1].trim();
+          } else {
+            correct = candidates.find((c) => c.toLowerCase() === correctRaw.toLowerCase()) || candidates[0];
+          }
+
+          const uniqueOpts = [...new Set([correct, ...candidates])];
+          if (uniqueOpts.length >= 2) {
+            parsed.push({ q, correct, options: uniqueOpts });
+          }
+          continue;
+        }
+
+        if (parts.length === 2) {
+          const [q, correct] = parts;
+          if (q && correct) twoColumnDrafts.push({ q, correct });
+          continue;
+        }
+
+        const [q, correct, ...wrongs] = parts;
+        const cleanWrongs = [...new Set(wrongs.filter((w) => w && w !== correct))];
+        if (!q || !correct || !cleanWrongs.length) continue;
+        parsed.push({ q, correct, options: [correct, ...cleanWrongs] });
+      }
+
+      // If the CSV is a 2-column Q&A bank (Question, Answer), synthesize distractors from other answers in the same CSV
+      if (twoColumnDrafts.length >= 2) {
+        const allAnswers = [...new Set(twoColumnDrafts.map((d) => d.correct))];
+        twoColumnDrafts.forEach(({ q, correct }) => {
+          const distractors = allAnswers
+            .filter((a) => a !== correct)
+            .sort(() => Math.random() - 0.5)
+            .slice(0, 3);
+          if (distractors.length >= 1) {
+            parsed.push({ q, correct, options: [correct, ...distractors] });
+          }
+        });
+      }
+
       return parsed;
     }
 
     function updateBankCount() {
-      document.getElementById("bank-count").textContent = `${questionBank.length} question${questionBank.length === 1 ? "" : "s"}`;
+      const countEl = document.getElementById("bank-count");
+      if (countEl) {
+        countEl.textContent = `${questionBank.length} question${questionBank.length === 1 ? "" : "s"}`;
+      }
     }
 
-    function loadBankFromText(rawText, save = true) {
+    function serializeBankToText(items) {
+      return items
+        .map((item) => [item.q, item.correct, ...item.options.filter((o) => o !== item.correct)].join(" | "))
+        .join("\n");
+    }
+
+    function loadBankFromText(rawText, save = true, sourceLabel = "", isCustom = save) {
       const items = parseBankText(rawText);
       if (!items.length) {
-        document.getElementById("bank-status").textContent = "Could not parse any valid questions.";
+        document.getElementById("bank-status").textContent = "Could not parse any valid questions from CSV.";
         return false;
       }
       questionBank = items;
+      activeBankRaw = rawText;
+      hasCustomBank = Boolean(isCustom);
+      if (sourceLabel) {
+        activeBankName = sourceLabel;
+      }
       lastQuestionIndex = -1;
       updateBankCount();
+
       if (save) {
-        try { localStorage.setItem(STORAGE_KEY, rawText); } catch (e) {}
+        try {
+          localStorage.setItem(STORAGE_KEY, rawText);
+          localStorage.setItem(BANK_NAME_KEY, activeBankName);
+        } catch (e) {}
       }
-      document.getElementById("bank-status").textContent = `Loaded ${items.length} questions!`;
-      if (gameStarted && !canMove && ["ai", "pvp", "coach"].includes(gameMode)) {
-        askQuestion();
+
+      document.getElementById("bank-status").textContent =
+        `Active: "${activeBankName || "Study Set"}" (${items.length} question${items.length === 1 ? "" : "s"})`;
+
+      // Only trigger askQuestion() mid-game when it is actually this player's turn
+      if (gameStarted && game && !game.game_over() && !canMove && ["ai", "pvp", "coach", "online"].includes(gameMode)) {
+        if (gameMode === "pvp" || game.turn() === playerColor) {
+          askQuestion();
+        }
       }
       return true;
     }
 
-    const DEFAULT_QUESTIONS = [
-      { q: "Which piece can jump over other pieces?", correct: "Knight", options: ["Knight", "Bishop", "Rook", "Queen"] },
-      { q: "How many squares are on a standard chessboard?", correct: "64", options: ["64", "32", "48", "81"] },
-      { q: "Which pawn move allows capturing a pawn that just advanced two squares?", correct: "En passant", options: ["En passant", "Castling", "Promotion", "Fianchetto"] },
-      { q: "What is it called when a player has no legal moves and is not in check?", correct: "Stalemate", options: ["Stalemate", "Checkmate", "Perpetual check", "Zugzwang"] },
-      { q: "Which piece can only move on squares of one color?", correct: "Bishop", options: ["Bishop", "Rook", "Knight", "King"] },
-      { q: "What is the minimum number of moves required for Fool's Mate?", correct: "2 moves", options: ["2 moves", "3 moves", "4 moves", "5 moves"] }
-    ];
-
     function getActiveQuestionPool() {
-      return questionBank.length > 0 ? questionBank : DEFAULT_QUESTIONS;
+      return questionBank;
     }
 
-    function initQuestionBank() {
+    async function ensureCsvBankLoaded() {
+      if (questionBank.length > 0) return true;
+      const sets = await getAvailableStudySets(false);
+      for (const s of sets) {
+        let txt = s.content || "";
+        if (!txt && s.file) {
+          try {
+            const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(s.file)}`, { cache: "no-store" });
+            if (r.ok) txt = await r.text();
+          } catch (e) {}
+        }
+        if (txt && loadBankFromText(txt, false, s.name, false)) {
+          document.getElementById("bank-input").value = txt;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function initQuestionBank() {
+      setBankLocked(false);
       let saved = "";
-      try { saved = localStorage.getItem(STORAGE_KEY) || ""; } catch (e) {}
-      if (saved && loadBankFromText(saved, false)) {
+      let savedName = "";
+      try {
+        saved = localStorage.getItem(STORAGE_KEY) || "";
+        savedName = localStorage.getItem(BANK_NAME_KEY) || "";
+      } catch (e) {}
+      if (saved && loadBankFromText(saved, false, savedName || "My Custom CSV", true)) {
         document.getElementById("bank-input").value = saved;
         return;
       }
-      questionBank = [...DEFAULT_QUESTIONS];
+      const publicSets = await getAvailableStudySets(false);
+      if (publicSets.length > 0) {
+        const first = publicSets[0];
+        let txt = first.content || "";
+        if (!txt && first.file) {
+          try {
+            const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(first.file)}`, { cache: "no-store" });
+            if (r.ok) txt = await r.text();
+          } catch (e) {}
+        }
+        if (txt && loadBankFromText(txt, false, first.name, false)) {
+          document.getElementById("bank-input").value = txt;
+          return;
+        }
+      }
+      questionBank = [];
       updateBankCount();
+      document.getElementById("bank-status").textContent = "Select a CSV from public/sets or upload your own CSV for Single-Player.";
     }
 
     document.getElementById("load-bank-btn").addEventListener("click", () => {
-      loadBankFromText(document.getElementById("bank-input").value, true);
+      loadBankFromText(document.getElementById("bank-input").value, true, "Manual Question Bank");
     });
+
+    // Prevent browser from opening dropped CSV files in a new tab if dropped slightly outside the box
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => e.preventDefault());
 
     const dropzone = document.getElementById("dropzone");
     const csvFileInput = document.getElementById("csv-file");
-    dropzone.addEventListener("click", () => csvFileInput.click());
-    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
-    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("click", (e) => {
+      e.stopPropagation();
+      csvFileInput.click();
+    });
+    dropzone.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove("dragover");
+    });
     dropzone.addEventListener("drop", (e) => {
       e.preventDefault();
+      e.stopPropagation();
       dropzone.classList.remove("dragover");
-      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (file) handleCsvFile(file);
     });
     csvFileInput.addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       if (file) handleCsvFile(file);
+      csvFileInput.value = "";
     });
 
     function handleCsvFile(file) {
@@ -6912,7 +7106,10 @@
       reader.onload = () => {
         const txt = String(reader.result || "");
         document.getElementById("bank-input").value = txt;
-        loadBankFromText(txt, true);
+        loadBankFromText(txt, true, file.name || "Uploaded CSV");
+      };
+      reader.onerror = () => {
+        document.getElementById("bank-status").textContent = `Failed to read "${file.name}".`;
       };
       reader.readAsText(file);
     }
@@ -6932,35 +7129,45 @@
       URL.revokeObjectURL(url);
     });
 
-    async function getAvailableStudySets() {
-      if (cachedStudySets) return cachedStudySets;
-      try {
-        const res = await fetch(`${SETS_FOLDER}/sets.json`, { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length) {
-            cachedStudySets = data;
-            return cachedStudySets;
+    async function getAvailableStudySets(includeCustom = false) {
+      let baseSets = cachedStudySets;
+      if (!baseSets) {
+        try {
+          const res = await fetch(`${SETS_FOLDER}/sets.json`, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data)) {
+              baseSets = data;
+              cachedStudySets = data;
+            }
           }
-        }
-      } catch (e) {}
-      cachedStudySets = [
-        {
-          name: "Chess Fundamentals (Built-In)",
-          tag: "Starter",
-          content: DEFAULT_QUESTIONS.map((item) => [item.q, item.correct, ...item.options.filter((o) => o !== item.correct)].join(" | ")).join("\n")
-        }
-      ];
-      return cachedStudySets;
+        } catch (e) {}
+      }
+      const list = Array.isArray(baseSets) ? [...baseSets] : [];
+
+      if (includeCustom && hasCustomBank && questionBank.length > 0 && activeBankRaw) {
+        list.unshift({
+          name: `My Custom CSV: ${activeBankName || "Uploaded CSV"} (${questionBank.length} Qs)`,
+          tag: "Custom",
+          content: activeBankRaw,
+          sourceLabel: activeBankName || "My Custom CSV",
+          isCustom: true
+        });
+      }
+      return list;
     }
 
     const setsModal = document.getElementById("sets-modal");
     document.getElementById("browse-sets-btn").addEventListener("click", async () => {
       const listEl = document.getElementById("bank-sets-list");
-      listEl.innerHTML = `<div style="color:#94a3b8; padding:12px;">Loading study sets...</div>`;
+      listEl.innerHTML = `<div style="color:#94a3b8; padding:12px;">Loading study sets from ${SETS_FOLDER}...</div>`;
       setsModal.classList.add("active");
-      const sets = await getAvailableStudySets();
+      const sets = await getAvailableStudySets(false);
       listEl.innerHTML = "";
+      if (!sets.length) {
+        listEl.innerHTML = `<div style="color:#fca5a5; padding:12px;">No study sets found in ${SETS_FOLDER}/sets.json.</div>`;
+        return;
+      }
       sets.forEach((s) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -6970,13 +7177,13 @@
           let txt = s.content;
           if (!txt && s.file) {
             try {
-              const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(s.file)}`);
+              const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(s.file)}`, { cache: "no-store" });
               if (r.ok) txt = await r.text();
             } catch (e) {}
           }
           if (txt) {
             document.getElementById("bank-input").value = txt;
-            loadBankFromText(txt, true);
+            loadBankFromText(txt, false, s.sourceLabel || s.name, false);
           }
           setsModal.classList.remove("active");
         });
@@ -6988,9 +7195,25 @@
 
     function askQuestion() {
       if (!game || !gameStarted || game.game_over()) return;
-      if (gameMode === "online" && game.turn() !== playerColor) return;
+      if (gameMode !== "pvp" && game.turn() !== playerColor) return;
 
       const pool = getActiveQuestionPool();
+      if (!pool.length) {
+        canMove = false;
+        setBadge("Loading CSV Study Set...", true);
+        ensureCsvBankLoaded().then((loaded) => {
+          if (loaded) {
+            askQuestion();
+          } else {
+            setBadge("No CSV Loaded", true);
+            document.getElementById("quiz-box").style.display = "block";
+            document.getElementById("q-text").textContent = "No questions loaded. Drop a CSV file or select a set from public/sets.";
+            document.getElementById("q-options").innerHTML = "";
+          }
+        });
+        return;
+      }
+
       canMove = false;
       const turnLabel = gameMode === "pvp"
         ? `${game.turn() === "w" ? "White" : "Black"}: Answer to Move`
@@ -7101,13 +7324,24 @@
         onlinePingTimer = null;
       }
       if (onlineSocket) {
-        try {
-          if (notify && onlineSocket.readyState === WebSocket.OPEN) {
-            onlineSocket.send(JSON.stringify({ t: "leave" }));
-          }
-          onlineSocket.close();
-        } catch (e) {}
+        const sock = onlineSocket;
         onlineSocket = null;
+        try {
+          if (notify && sock.readyState === WebSocket.OPEN) {
+            sock.send(JSON.stringify({ t: "leave" }));
+          }
+          sock.close();
+        } catch (e) {}
+      }
+      if (typeof setBankLocked === "function") setBankLocked(false);
+      if (gameMode === "online") {
+        try {
+          const savedCustom = localStorage.getItem(STORAGE_KEY) || "";
+          const savedCustomName = localStorage.getItem(BANK_NAME_KEY) || "My Custom CSV";
+          if (savedCustom && loadBankFromText(savedCustom, false, savedCustomName, true)) {
+            document.getElementById("bank-input").value = savedCustom;
+          }
+        } catch (e) {}
       }
     }
 
@@ -7134,11 +7368,11 @@
       listEl.innerHTML = `<div style="color:#94a3b8; padding:10px;">Loading sets...</div>`;
       document.getElementById("online-create-error").textContent = "";
 
-      const sets = await getAvailableStudySets();
+      const sets = await getAvailableStudySets(true);
       listEl.innerHTML = "";
 
       if (!sets.length) {
-        listEl.innerHTML = `<div style="color:#fda4af; padding:10px;">No study sets found in sets/sets.json.</div>`;
+        listEl.innerHTML = `<div style="color:#fda4af; padding:10px;">No study sets found in ${SETS_FOLDER}/sets.json.</div>`;
         return;
       }
 
@@ -7192,6 +7426,59 @@
       return `${proto}//${location.host}/room/${code}`;
     }
 
+    function normalizeSideColor(rawColor, fallback = "w") {
+      const val = String(rawColor || "").trim().toLowerCase();
+      if (val === "b" || val === "black") return "b";
+      if (val === "w" || val === "white") return "w";
+      return fallback;
+    }
+
+    function bindOnlineSocketEvents(sock, { defaultColor, fallbackSet, fallbackSetName, fallbackTc, errorElId }) {
+      sock.onmessage = (ev) => {
+        if (ev.data === "pong") return;
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (msg.t === "start") {
+          const assignedColor = normalizeSideColor(msg.color, defaultColor);
+          startOnlineMatch(
+            assignedColor,
+            msg.opp || (defaultColor === "w" ? "Opponent" : "Host"),
+            msg.set || fallbackSet,
+            msg.tc || fallbackTc,
+            msg.setName || fallbackSetName
+          );
+        } else if (msg.t === "err") {
+          const errEl = document.getElementById(errorElId);
+          if (errEl) errEl.textContent = msg.msg || "Match room error.";
+        } else {
+          handleOnlineSocketMessage(msg);
+        }
+      };
+
+      sock.onerror = () => {
+        const errEl = document.getElementById(errorElId);
+        if (errEl) errEl.textContent = "Connection error. Ensure Cloudflare Worker / WS endpoint is active.";
+      };
+
+      sock.onclose = () => {
+        if (onlinePingTimer) {
+          clearInterval(onlinePingTimer);
+          onlinePingTimer = null;
+        }
+        if (onlineSocket === sock) {
+          onlineSocket = null;
+        }
+        setBankLocked(false);
+        if (gameStarted && gameMode === "online" && game && !game.game_over()) {
+          stopMatchClock();
+          canMove = false;
+          gameStarted = false;
+          setBadge("Disconnected", true);
+          document.getElementById("status").textContent = "Disconnected from opponent. Match stopped.";
+        }
+      };
+    }
+
     function createOnlineRoom(bankRaw, setName) {
       closeOnlineSocket(false);
       const code = Math.random().toString(36).substring(2, 7).toUpperCase();
@@ -7208,7 +7495,13 @@
       }
 
       onlineSocket.onopen = () => {
-        onlineSocket.send(JSON.stringify({ t: "create", name: onlineUsername, set: bankRaw, tc: selectedTimeControlKey }));
+        onlineSocket.send(JSON.stringify({
+          t: "create",
+          name: onlineUsername,
+          set: bankRaw,
+          setName,
+          tc: selectedTimeControlKey
+        }));
         onlinePingTimer = setInterval(() => {
           if (onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
             onlineSocket.send("ping");
@@ -7216,22 +7509,13 @@
         }, 15000);
       };
 
-      onlineSocket.onmessage = (ev) => {
-        if (ev.data === "pong") return;
-        let msg;
-        try { msg = JSON.parse(ev.data); } catch (e) { return; }
-        if (msg.t === "start") {
-          startOnlineMatch(msg.color || "w", msg.opp || "Opponent", msg.set || bankRaw, msg.tc || selectedTimeControlKey);
-        } else if (msg.t === "err") {
-          document.getElementById("online-create-error").textContent = msg.msg || "Could not create room.";
-        } else {
-          handleOnlineSocketMessage(msg);
-        }
-      };
-
-      onlineSocket.onerror = () => {
-        document.getElementById("online-create-error").textContent = "Connection error. Ensure Cloudflare Worker / WS endpoint is active.";
-      };
+      bindOnlineSocketEvents(onlineSocket, {
+        defaultColor: "w",
+        fallbackSet: bankRaw,
+        fallbackSetName: setName,
+        fallbackTc: selectedTimeControlKey,
+        errorElId: "online-create-error"
+      });
     }
 
     document.getElementById("submit-join-btn").addEventListener("click", () => {
@@ -7259,25 +7543,16 @@
         }, 15000);
       };
 
-      onlineSocket.onmessage = (ev) => {
-        if (ev.data === "pong") return;
-        let msg;
-        try { msg = JSON.parse(ev.data); } catch (e) { return; }
-        if (msg.t === "start") {
-          startOnlineMatch(msg.color || "b", msg.opp || "Host", msg.set || "", msg.tc || "untimed");
-        } else if (msg.t === "err") {
-          document.getElementById("online-join-error").textContent = msg.msg || "Room not found.";
-        } else {
-          handleOnlineSocketMessage(msg);
-        }
-      };
-
-      onlineSocket.onerror = () => {
-        document.getElementById("online-join-error").textContent = "Could not connect to match room.";
-      };
+      bindOnlineSocketEvents(onlineSocket, {
+        defaultColor: "b",
+        fallbackSet: activeBankRaw || "",
+        fallbackSetName: activeBankName || "Host Study Set",
+        fallbackTc: "untimed",
+        errorElId: "online-join-error"
+      });
     });
 
-    function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed") {
+    function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed", setLabel = "") {
       if (typeof Chess === "undefined") {
         alert("Chess engine is still loading, please try again in a moment.");
         return;
@@ -7289,11 +7564,11 @@
 
       if (bankRaw && bankRaw.trim()) {
         document.getElementById("bank-input").value = bankRaw;
-        loadBankFromText(bankRaw, false);
+        loadBankFromText(bankRaw, false, setLabel || "Online Match Study Set");
       }
 
       gameMode = "online";
-      playerColor = myColor;
+      playerColor = normalizeSideColor(myColor, "w");
       boardFlipped = false;
       currentOpponent = { name: oppName, title: `Online 1v1 • Room ${onlineRoomCode}` };
       game = new Chess();
@@ -7329,7 +7604,9 @@
       updatePlayerBars(false);
       updateStatus();
 
-      if (playerColor === "w") {
+      // Symmetric turn gating: both players start with canMove = false; whoever holds the current turn is prompted immediately
+      if (!game.game_over() && game.turn() === playerColor) {
+        canMove = false;
         askQuestion();
       } else {
         setBadge(`Waiting for ${oppName}...`, true);
@@ -7359,6 +7636,7 @@
         if (typeof msg.wMs === "number" && typeof msg.bMs === "number") {
           clocks.w = msg.wMs;
           clocks.b = msg.bMs;
+          lastClockTick = Date.now();
           updateClockDisplays();
         } else if (!game.game_over()) {
           applyClockIncrement(moverColor);
@@ -7368,7 +7646,8 @@
         afterMoveEffects(move, moverColor);
         updateStatus();
 
-        if (!game.game_over()) {
+        if (!game.game_over() && game.turn() === playerColor) {
+          canMove = false;
           processTurnAfterOpponentMove();
         }
       } else if (msg.t === "timeout") {
@@ -7481,57 +7760,6 @@
     coachOpeningModal.addEventListener("click", (e) => {
       if (e.target === coachOpeningModal) coachOpeningModal.classList.remove("active");
     });
-
-    function renderCoachOpeningsList() {
-      const cat = document.getElementById("coach-cat-filter").value;
-      const q = document.getElementById("coach-search-input").value.trim().toLowerCase();
-      const listEl = document.getElementById("coach-openings-list");
-
-      listEl.innerHTML = "";
-      listEl.scrollTop = 0;
-
-      const filtered = EXPLORER_COURSES.filter((c) => {
-        if (c.side !== coachSideTab) return false;
-        if (cat !== "ALL" && c.category !== cat) return false;
-        if (q && !c.title.toLowerCase().includes(q) && !c.moves.join(" ").toLowerCase().includes(q)) return false;
-        return true;
-      });
-
-      const PAGE_SIZE = 30;
-      let renderedCount = 0;
-
-      function appendNextBatch() {
-        if (renderedCount >= filtered.length) return;
-        const nextSlice = filtered.slice(renderedCount, renderedCount + PAGE_SIZE);
-        nextSlice.forEach((course) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "set-item-btn";
-          btn.innerHTML = `
-            <div style="min-width:0; flex:1;">
-              <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${escapeHtml(course.title)}
-              </div>
-              <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
-                ${escapeHtml(course.moves.slice(0, 8).join(" "))}${course.moves.length > 8 ? " ..." : ""}
-              </div>
-            </div>
-            <span class="set-item-tag">${course.category}</span>
-          `;
-          btn.addEventListener("click", () => startCoachMatch(pendingCoachTierKey, pendingCoachOpponent, course));
-          listEl.appendChild(btn);
-        });
-        renderedCount += nextSlice.length;
-      }
-
-      appendNextBatch();
-
-      listEl.onscroll = () => {
-        if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 80) {
-          appendNextBatch();
-        }
-      };
-    }
 
     function renderCoachOpeningsList() {
       const cat = document.getElementById("coach-cat-filter").value;
@@ -7837,7 +8065,7 @@
       listEl.innerHTML = `<div style="color:#94a3b8; padding:10px;">Loading sets...</div>`;
       spSetModal.classList.add("active");
 
-      const sets = await getAvailableStudySets();
+      const sets = await getAvailableStudySets(true);
       listEl.innerHTML = "";
 
       sets.forEach((s) => {
@@ -7853,7 +8081,8 @@
               if (r.ok) txt = await r.text();
             } catch (e) {}
           }
-          if (!txt.trim() || !loadBankFromText(txt, false)) {
+          const isCustomSet = Boolean(s.isCustom);
+          if (!txt.trim() || !loadBankFromText(txt, isCustomSet, s.sourceLabel || s.name, isCustomSet)) {
             document.getElementById("sp-set-error").textContent = `Could not load "${s.name}".`;
             return;
           }
@@ -7870,7 +8099,7 @@
       const reader = new FileReader();
       reader.onload = () => {
         const txt = String(reader.result || "");
-        if (!loadBankFromText(txt, true)) {
+        if (!loadBankFromText(txt, true, file.name || "Uploaded CSV")) {
           document.getElementById("sp-set-error").textContent = "Could not parse any valid questions from that CSV.";
           return;
         }
@@ -7883,13 +8112,31 @@
 
     const spDropzone = document.getElementById("sp-modal-dropzone");
     const spCsvInput = document.getElementById("sp-modal-csv-file");
-    spDropzone.addEventListener("click", () => spCsvInput.click());
-    spDropzone.addEventListener("dragover", (e) => { e.preventDefault(); spDropzone.classList.add("dragover"); });
-    spDropzone.addEventListener("dragleave", () => spDropzone.classList.remove("dragover"));
+    spDropzone.addEventListener("click", (e) => {
+      e.stopPropagation();
+      spCsvInput.click();
+    });
+    spDropzone.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      spDropzone.classList.add("dragover");
+    });
+    spDropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      spDropzone.classList.add("dragover");
+    });
+    spDropzone.addEventListener("dragleave", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      spDropzone.classList.remove("dragover");
+    });
     spDropzone.addEventListener("drop", (e) => {
       e.preventDefault();
+      e.stopPropagation();
       spDropzone.classList.remove("dragover");
-      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       handleModalCsvUpload(file);
     });
     spCsvInput.addEventListener("change", (e) => {
