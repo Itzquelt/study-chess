@@ -4302,7 +4302,6 @@
             if (idx >= 0) drawnArrows.splice(idx, 1);
             else {
               drawnArrows.push({ from, to, fresh: true });
-              if (drawnArrows.length > 6) drawnArrows.shift();
             }
             renderArrows();
           }
