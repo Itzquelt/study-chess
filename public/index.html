@@ -2161,10 +2161,10 @@
           </div>
 
           <!-- Question Bank Panel -->
-          <div class="panel" id="bank-panel">
+         <div class="panel" id="bank-panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
               <h4 style="margin: 0; font-size: 17.5px; font-weight: 800;">Question Bank</h4>
-              <span id="bank-count" class="count-pill">3 questions</span>
+              <span id="bank-count" class="count-pill">0 questions</span>
             </div>
 
             <div class="csv-dropzone" id="dropzone">
@@ -2189,9 +2189,7 @@
               <p style="font-size: 12.5px; color: #94a3b8; margin: 0 0 6px 0;">
                 Format: <code>Question | Correct | Wrong 1 | Wrong 2</code>
               </p>
-              <textarea id="bank-input">What port does HTTPS use by default? | 443 | 80 | 22 | 53
-Which RAID level stripes data across drives with zero redundancy? | RAID 0 | RAID 1 | RAID 5 | RAID 10
-What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</textarea>
+              <textarea id="bank-input" placeholder="Format: Question | Correct | Wrong 1 | Wrong 2"></textarea>
             </div>
 
             <button type="button" class="action-btn" id="load-bank-btn" style="margin-top: 10px;">Save &amp; Update Question Bank</button>
@@ -2569,6 +2567,36 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         <button type="button" class="action-btn outline" id="cancel-resign-btn" style="margin: 0;">Keep Playing</button>
         <button type="button" class="btn-3d danger" id="confirm-resign-btn" style="flex: 1;">Yes, Resign</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Offline Study Set Picker Modal (AI / Coach / Local 1v1) -->
+  <div class="modal-backdrop" id="sp-set-modal">
+    <div class="modal-card">
+      <h2>Choose a Study Set</h2>
+      <p id="sp-set-subtitle">Pick a set from the library or drop your own CSV file:</p>
+
+      <div class="sets-list" id="sp-sets-list"></div>
+
+      <div class="csv-dropzone" id="sp-modal-dropzone" style="margin-top: 6px;">
+        <div style="font-weight: 700; font-size: 14.5px;">Drop Blooket CSV here</div>
+        <div style="font-size: 12.5px; color: #94a3b8; margin-top: 4px;">or click to browse (.csv) to start immediately</div>
+        <input type="file" id="sp-modal-csv-file" accept=".csv" style="display: none;">
+      </div>
+
+      <button type="button" class="action-btn outline" id="sp-toggle-paste-btn" style="font-size: 13px; margin-top: 4px;">
+        Or Paste Questions Manually ▼
+      </button>
+
+      <div class="collapsible-content" id="sp-paste-box">
+        <textarea id="sp-paste-input" placeholder="Question | Correct Answer | Wrong 1 | Wrong 2"></textarea>
+        <button type="button" class="btn-3d emerald" id="sp-use-pasted-btn" style="width: 100%;">
+          Use Pasted Questions &amp; Start
+        </button>
+      </div>
+
+      <div class="inline-error" id="sp-set-error"></div>
+      <button type="button" class="action-btn outline" id="close-sp-set-btn" style="margin-top: 6px;">Cancel</button>
     </div>
   </div>
 
@@ -5279,7 +5307,7 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       streak = 0;
 
       resetWorkspacePanels();
-      setBankLocked(true);
+      setBankLocked(false);
       updateStreakDisplay();
       clearAnnotations();
 
@@ -5326,7 +5354,7 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       pvpStreaks = { w: 0, b: 0 };
 
       resetWorkspacePanels();
-      setBankLocked(true);
+      setBankLocked(false);
       updateStreakDisplay();
       clearAnnotations();
 
@@ -6255,18 +6283,16 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         try { localStorage.setItem(STORAGE_KEY, rawText); } catch (e) {}
       }
       document.getElementById("bank-status").textContent = `Loaded ${items.length} questions!`;
+      if (gameStarted && !canMove && ["ai", "pvp", "coach"].includes(gameMode)) {
+        askQuestion();
+      }
       return true;
     }
 
     function initQuestionBank() {
-      let saved = null;
-      try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) {}
-      if (saved && saved.trim()) {
-        document.getElementById("bank-input").value = saved;
-        loadBankFromText(saved, false);
-      } else {
-        loadBankFromText(document.getElementById("bank-input").value, false);
-      }
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      questionBank = [];
+      updateBankCount();
     }
 
     document.getElementById("load-bank-btn").addEventListener("click", () => {
@@ -6314,56 +6340,19 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       URL.revokeObjectURL(url);
     });
 
-    const BUILTIN_STUDY_SETS = [
-      {
-        name: "Networking & Cybersecurity Essentials",
-        tag: "IT / CompTIA",
-        content: [
-          "What port does HTTPS use by default? | 443 | 80 | 22 | 53",
-          "Which RAID level stripes data across drives with zero redundancy? | RAID 0 | RAID 1 | RAID 5 | RAID 10",
-          "What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP",
-          "Which OSI layer handles IP routing and logical addressing? | Network (Layer 3) | Data Link (Layer 2) | Transport (Layer 4) | Session (Layer 5)",
-          "What port does SSH use by default? | 22 | 23 | 25 | 3389",
-          "Which attack floods a server with SYN packets without completing the handshake? | SYN Flood | ARP Spoofing | SQL Injection | Evil Twin"
-        ].join("\n")
-      },
-      {
-        name: "Chess Strategy & Endgame Principles",
-        tag: "Chess",
-        content: [
-          "Where do rooks generally belong in the endgame? | Behind passed pawns | Trapped on h1 | Directly in front of passed pawns | On the edge of the board",
-          "What is the approximate point value of a Bishop Pair advantage? | +0.5 pawns | -1.0 pawns | +3.0 pawns | 0.0 pawns",
-          "Which square color must a bishop control to promote a rook pawn on h8? | Light squares | Dark squares | Either color | Central squares only",
-          "What is 'Zugzwang' in chess? | Being forced to make a move that worsens your position | Castling out of check | Capturing en passant | Offering a draw in a winning endgame",
-          "In the Lucena Position, what technique builds a bridge to shield the king? | Rook bridge on the 4th rank | Queen sacrifice | Knight fork | Stalemate trap"
-        ].join("\n")
-      },
-      {
-        name: "AP World History & Geography",
-        tag: "History",
-        content: [
-          "Which trade network connected Chang'an to the Mediterranean Sea? | The Silk Road | Trans-Saharan Route | Hanseatic League | Columbian Exchange",
-          "In what year did the Western Roman Empire fall? | 476 CE | 1453 CE | 313 CE | 1066 CE",
-          "Which empire built Machu Picchu in the Andes Mountains? | Inca Empire | Aztec Empire | Maya Civilization | Olmec Civilization",
-          "What treaty ended World War I in 1919? | Treaty of Versailles | Treaty of Utrecht | Peace of Westphalia | Treaty of Tordesillas"
-        ].join("\n")
-      }
-    ];
-
     async function getAvailableStudySets() {
       if (cachedStudySets) return cachedStudySets;
       try {
-        const res = await fetch(`${SETS_FOLDER}/manifest.json`, { cache: "no-store" });
+        const res = await fetch(`${SETS_FOLDER}/sets.json`, { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data) && data.length) {
-            cachedStudySets = [...data, ...BUILTIN_STUDY_SETS];
+            cachedStudySets = data;
             return cachedStudySets;
           }
         }
       } catch (e) {}
-      cachedStudySets = BUILTIN_STUDY_SETS;
-      return cachedStudySets;
+      return [];
     }
 
     const setsModal = document.getElementById("sets-modal");
@@ -6550,22 +6539,35 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       showOnlineSubView("online-view-create");
       const listEl = document.getElementById("online-sets-list");
       listEl.innerHTML = `<div style="color:#94a3b8; padding:10px;">Loading sets...</div>`;
+      document.getElementById("online-create-error").textContent = "";
+
       const sets = await getAvailableStudySets();
       listEl.innerHTML = "";
 
-      const curBtn = document.createElement("button");
-      curBtn.type = "button";
-      curBtn.className = "set-item-btn";
-      curBtn.innerHTML = `<span>Current Question Bank (${questionBank.length} Qs)</span><span class="set-item-tag">Active</span>`;
-      curBtn.addEventListener("click", () => createOnlineRoom(document.getElementById("bank-input").value, "Custom Bank"));
-      listEl.appendChild(curBtn);
+      if (!sets.length) {
+        listEl.innerHTML = `<div style="color:#fda4af; padding:10px;">No study sets found in sets/sets.json.</div>`;
+        return;
+      }
 
       sets.forEach((s) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "set-item-btn";
-        btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag || "Set")}</span>`;
-        btn.addEventListener("click", () => createOnlineRoom(s.content || "", s.name));
+        btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag || "CSV")}</span>`;
+        btn.addEventListener("click", async () => {
+          let txt = s.content || "";
+          if (!txt && s.file) {
+            try {
+              const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(s.file)}`);
+              if (r.ok) txt = await r.text();
+            } catch (e) {}
+          }
+          if (!txt.trim()) {
+            document.getElementById("online-create-error").textContent = `Could not load ${s.file || s.name}.`;
+            return;
+          }
+          createOnlineRoom(txt, s.name);
+        });
         listEl.appendChild(btn);
       });
     });
@@ -7021,7 +7023,7 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       resetWorkspacePanels();
       document.getElementById("coach-panel").style.display = "block";
       document.getElementById("coach-opening-name").textContent = course.title;
-      setBankLocked(true);
+      setBankLocked(false);
       updateStreakDisplay();
       clearAnnotations();
 
@@ -7205,6 +7207,125 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
           `Coach Recommends: ${best.san} (shown with the blue arrow on the board).`;
       }
     }
+
+    // --- Offline Study Set Modal (Play vs AI, Play with Coach, Local 1v1) ---
+    const spSetModal = document.getElementById("sp-set-modal");
+    let pendingMatchLaunch = null;
+
+    async function openOfflineSetPicker(subtitleText, launchCallback) {
+      pendingMatchLaunch = launchCallback;
+      document.getElementById("sp-set-subtitle").textContent = subtitleText;
+      document.getElementById("sp-set-error").textContent = "";
+      document.getElementById("sp-paste-box").classList.remove("open");
+
+      const listEl = document.getElementById("sp-sets-list");
+      listEl.innerHTML = `<div style="color:#94a3b8; padding:10px;">Loading sets...</div>`;
+      spSetModal.classList.add("active");
+
+      const sets = await getAvailableStudySets();
+      listEl.innerHTML = "";
+
+      sets.forEach((s) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "set-item-btn";
+        btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag || "CSV")}</span>`;
+        btn.addEventListener("click", async () => {
+          let txt = s.content || "";
+          if (!txt && s.file) {
+            try {
+              const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(s.file)}`);
+              if (r.ok) txt = await r.text();
+            } catch (e) {}
+          }
+          if (!txt.trim() || !loadBankFromText(txt, false)) {
+            document.getElementById("sp-set-error").textContent = `Could not load "${s.name}".`;
+            return;
+          }
+          document.getElementById("bank-input").value = txt;
+          spSetModal.classList.remove("active");
+          if (pendingMatchLaunch) pendingMatchLaunch();
+        });
+        listEl.appendChild(btn);
+      });
+    }
+
+    function handleModalCsvUpload(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const txt = String(reader.result || "");
+        if (!loadBankFromText(txt, true)) {
+          document.getElementById("sp-set-error").textContent = "Could not parse any valid questions from that CSV.";
+          return;
+        }
+        document.getElementById("bank-input").value = txt;
+        spSetModal.classList.remove("active");
+        if (pendingMatchLaunch) pendingMatchLaunch();
+      };
+      reader.readAsText(file);
+    }
+
+    const spDropzone = document.getElementById("sp-modal-dropzone");
+    const spCsvInput = document.getElementById("sp-modal-csv-file");
+    spDropzone.addEventListener("click", () => spCsvInput.click());
+    spDropzone.addEventListener("dragover", (e) => { e.preventDefault(); spDropzone.classList.add("dragover"); });
+    spDropzone.addEventListener("dragleave", () => spDropzone.classList.remove("dragover"));
+    spDropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      spDropzone.classList.remove("dragover");
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      handleModalCsvUpload(file);
+    });
+    spCsvInput.addEventListener("change", (e) => {
+      handleModalCsvUpload(e.target.files && e.target.files[0]);
+      spCsvInput.value = "";
+    });
+
+    document.getElementById("sp-toggle-paste-btn").addEventListener("click", () => {
+      document.getElementById("sp-paste-box").classList.toggle("open");
+    });
+    document.getElementById("sp-use-pasted-btn").addEventListener("click", () => {
+      const txt = document.getElementById("sp-paste-input").value;
+      if (!loadBankFromText(txt, true)) {
+        document.getElementById("sp-set-error").textContent = "Enter at least 1 valid question.";
+        return;
+      }
+      document.getElementById("bank-input").value = txt;
+      spSetModal.classList.remove("active");
+      if (pendingMatchLaunch) pendingMatchLaunch();
+    });
+
+    document.getElementById("close-sp-set-btn").addEventListener("click", () => {
+      spSetModal.classList.remove("active");
+    });
+
+    const _origStartAiMatch = startAiMatch;
+    startAiMatch = function (tierKey, opp) {
+      if (selectingForCoach) {
+        _origStartAiMatch(tierKey, opp);
+        return;
+      }
+      document.getElementById("difficulty-modal").classList.remove("active");
+      openOfflineSetPicker(`Playing vs. ${opp.name} — choose or drop a study set:`, () => {
+        _origStartAiMatch(tierKey, opp);
+      });
+    };
+
+    const _origStartPvpMatch = startPvpMatch;
+    startPvpMatch = function () {
+      openOfflineSetPicker("Local 1v1 — choose or drop a study set:", () => {
+        _origStartPvpMatch();
+      });
+    };
+
+    const _origStartCoachMatch = startCoachMatch;
+    startCoachMatch = function (tierKey, opp, course) {
+      coachOpeningModal.classList.remove("active");
+      openOfflineSetPicker(`Coach Mode (${course.title}) — choose or drop a study set:`, () => {
+        _origStartCoachMatch(tierKey, opp, course);
+      });
+    };
 
     // Boot Application
     loadSettings();
