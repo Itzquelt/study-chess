@@ -2037,13 +2037,37 @@
           </button>
         </div>
 
-        <button type="button" class="hero-sub-btn" id="hero-explorer-btn" style="width:100%; max-width:360px; margin-top:10px; border-color:rgba(52,211,153,0.45); color:#a7f3d0;">
-          <span>📖 Opening Explorer (3500+ White &amp; Black Courses)</span>
-        </button>
+        <button
+  type="button"
+  class="hero-sub-btn"
+  id="hero-explorer-btn"
+  style="
+    flex: none;
+    width: 100%;
+    max-width: 360px;
+    margin-top: 10px;
+    white-space: nowrap;
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #a7f3d0;
+    opacity: 0;
+    animation: heroFadeUp 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) 1.02s forwards;
+  "
+>
+  <span>📖 Opening Explorer (3500+ Courses)</span>
+</button>
 
-        <button type="button" class="disclaimer-link" id="open-disclaimer-btn" style="margin-top: 24px;">
-          Project Stellarr • <span style="text-decoration: underline; text-underline-offset: 3px;">AI Disclaimer</span>
-        </button>
+        <button
+  type="button"
+  class="disclaimer-link"
+  id="open-disclaimer-btn"
+  style="
+    margin-top: 24px;
+    opacity: 0;
+    animation: heroFadeUp 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) 1.14s forwards;
+  "
+>
+  Project Stellarr • <span style="text-decoration: underline; text-underline-offset: 3px;">AI Disclaimer</span>
+</button>
       </section>
 
       <!-- Active Game Workspace -->
@@ -2639,7 +2663,7 @@
       <p>How AI was used in the development of Project Stellarr</p>
       <div class="disclaimer-body">
         <p><strong>Chess Opponent:</strong> The computer opponent uses a local minimax search algorithm with alpha-beta pruning, transposition tables, and quiescence search running directly in your browser—no external AI servers or user data are involved.</p>
-        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen High and NVIDIA Nemotron 3 Ultra was used in the development of Project Stellarr.</p>
+        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen was used in the development of Project Stellarr.</p>
         <p>Hosted by Cloudflare</p>
       </div>
       <button type="button" class="action-btn" id="close-disclaimer-btn" style="margin: 0;">Close</button>
@@ -3368,7 +3392,7 @@
 
     // --- Opponents Roster Sorted into Beginner, Intermediate, Grandmaster (GM), Legend, Final Boss ---
     const AVATAR_FOLDER = "avatars";
-    const SETS_FOLDER = "public/sets";
+    const SETS_FOLDER = "/sets";
 
     const TIERS = {
       beginner: {
