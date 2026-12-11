@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Project Stellarr</title>
+  <link id="site-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f172a'/><path d='M16 4l3.2 8.8L28 16l-8.8 3.2L16 28l-3.2-8.8L4 16l8.8-3.2L16 4z' fill='%2338bdf8'/></svg>">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=Silkscreen:wght@400&display=swap');
 
@@ -109,8 +110,11 @@
       align-items: center;
       gap: 11px;
       width: 100%;
-      padding: 8px 12px 14px;
-      background: none;
+      padding: 10px 12px 12px;
+      background: transparent;
+      background-color: transparent;
+      -webkit-appearance: none;
+      appearance: none;
       border: none;
       border-radius: 9px;
       cursor: pointer;
@@ -119,7 +123,7 @@
       transition: background 0.15s ease, opacity 0.15s ease;
     }
     .brand-btn:hover {
-      background: #121a33;
+      background: #141d38;
     }
 
     .brand-wordmark {
@@ -128,10 +132,44 @@
       font-size: 17px;
       letter-spacing: 0.04em;
       color: #ffffff;
-      text-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+      background: transparent;
       line-height: 1;
       white-space: nowrap;
       overflow: hidden;
+    }
+
+    /* Sidebar Edge Collapse Handle (Desktop Only) */
+    .sidebar-edge-toggle {
+      position: absolute;
+      top: 22px;
+      right: -13px;
+      width: 26px;
+      height: 36px;
+      border-radius: 8px;
+      background: #121a33;
+      border: 1px solid #283763;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 60;
+      padding: 0;
+      box-shadow: 0 4px 12px rgba(2, 6, 23, 0.65);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .sidebar-edge-toggle:hover {
+      background: #1b274b;
+      border-color: var(--accent-cyan);
+      color: #ffffff;
+    }
+    .sidebar-edge-toggle svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.22s ease;
+    }
+    .sidebar.collapsed .sidebar-edge-toggle svg {
+      transform: rotate(180deg);
     }
 
     .nav-list {
@@ -425,6 +463,9 @@
 
     /* Mobile Responsive Layout */
     @media (max-width: 940px) {
+      .sidebar-edge-toggle {
+        display: none;
+      }
       .app-shell {
         flex-direction: column;
       }
@@ -1639,6 +1680,15 @@
       flex-shrink: 0;
     }
 
+    .lazy-load-sentinel {
+      height: 40px;
+      min-height: 40px;
+      width: 100%;
+      margin-top: 12px;
+      opacity: 0.3;
+      pointer-events: none;
+    }
+
     .room-code-box {
       background: #0b1021;
       border: 1px solid #222f54;
@@ -1767,10 +1817,16 @@
   </svg>
 
   <div class="app-shell">
-    <!-- Left Navigation Sidebar (Collapses into icon-only bar on logo click) -->
+    <!-- Left Navigation Sidebar -->
     <aside class="sidebar" id="sidebar">
+      <button type="button" class="sidebar-edge-toggle" id="sidebar-edge-toggle" title="Collapse / Expand Sidebar" aria-label="Toggle Sidebar">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
       <div class="sidebar-top">
-        <button type="button" class="brand-btn" id="brand-collapse-btn" title="Collapse / Expand Sidebar">
+        <button type="button" class="brand-btn" id="brand-home-btn" title="Return to Main Screen">
           <span class="ico-slot">
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M6 2h3v1h2v2h1v3h-2v1H8v2h3v2H4v-2h2V9H5V7H4V5h2V2z" fill="#38bdf8"/>
@@ -2236,15 +2292,15 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
     </div>
   </div>
 
-  <!-- Opening Explorer Browser Modal (200 Courses: 100 White + 100 Black) -->
+  <!-- Opening Explorer Browser Modal (Dynamic Course List) -->
   <div class="modal-backdrop" id="explorer-modal">
     <div class="modal-card" style="width: 540px;">
       <h2>📖 Interactive Opening Explorer</h2>
-      <p>Master 200 opening courses (100 White, 100 Black) — answer a question before every move!</p>
+      <p id="explorer-subtitle">Explore all opening courses — answer a question before every move!</p>
 
       <div class="explorer-tabs">
-        <button type="button" class="explorer-tab-btn active" id="exp-tab-w">♔ White Repertoire (100)</button>
-        <button type="button" class="explorer-tab-btn" id="exp-tab-b">♚ Black Repertoire (100)</button>
+        <button type="button" class="explorer-tab-btn active" id="exp-tab-w">♔ White Repertoire</button>
+        <button type="button" class="explorer-tab-btn" id="exp-tab-b">♚ Black Repertoire</button>
       </div>
 
       <div class="explorer-filter-row">
@@ -2257,12 +2313,11 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
           <option value="Indian Defenses">Indian Defenses</option>
           <option value="Flank & Gambits">Flank, Gambits &amp; Semi-Open</option>
         </select>
-        <input type="text" id="exp-search-input" class="text-input" placeholder="Search 200 openings..." autocomplete="off">
+        <input type="text" id="exp-search-input" class="text-input" placeholder="Search openings..." autocomplete="off">
       </div>
 
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:12.5px; color:#94a3b8;">
-        <span id="exp-showing-count">Showing 100 courses</span>
-        <span id="exp-mastered-count" style="color:#34d399; font-weight:700;">Mastered: 0 / 200</span>
+        <span id="exp-showing-count">Loading...</span>
       </div>
 
       <div class="sets-list" id="exp-courses-list" style="max-height: 310px;"></div>
@@ -2498,7 +2553,7 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       <p>How AI was used in the development of Project Stellarr</p>
       <div class="disclaimer-body">
         <p><strong>Chess Opponent:</strong> The computer opponent uses a local minimax search algorithm with alpha-beta pruning, transposition tables, and quiescence search running directly in your browser—no external AI servers or user data are involved.</p>
-        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen High and NVIDIA Nemotron 3 Ultra was used in the development of Project Stellarr.</p>
+        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen was used in the development of Project Stellarr.</p>
         <p>Hosted by Cloudflare</p>
       </div>
       <button type="button" class="action-btn" id="close-disclaimer-btn" style="margin: 0;">Close</button>
@@ -2530,9 +2585,9 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
   <script src="chess.min.js" onerror="loadChessFallback()"></script>
 
   <script>
-    // --- Sidebar Collapse Toggle (Clicking STELLARR Logo) ---
+    // --- Sidebar Edge Collapse Toggle ---
     const sidebarEl = document.getElementById("sidebar");
-    document.getElementById("brand-collapse-btn").addEventListener("click", () => {
+    document.getElementById("sidebar-edge-toggle").addEventListener("click", () => {
       sidebarEl.classList.toggle("collapsed");
       setTimeout(() => {
         if (typeof renderArrows === "function") renderArrows();
@@ -2540,6 +2595,34 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
     });
 
     // --- View Navigation (Landing vs Active Game) ---
+    function showLandingView() {
+      if (typeof closeOnlineSocket === "function") closeOnlineSocket(false);
+      if (typeof clearAllTimers === "function") clearAllTimers();
+      gameStarted = false;
+      canMove = false;
+      document.getElementById("game-view").classList.remove("active");
+      document.getElementById("landing-view").style.display = "flex";
+      setActiveNav("");
+    }
+
+    document.getElementById("brand-home-btn").addEventListener("click", showLandingView);
+    // Sync the STELLARR sidebar icon to the browser tab favicon
+    (function syncBrandFavicon() {
+      const brandSvg = document.querySelector("#brand-home-btn svg");
+      const faviconEl = document.getElementById("site-favicon");
+      if (!brandSvg || !faviconEl) return;
+
+      const clone = brandSvg.cloneNode(true);
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      if (!clone.getAttribute("viewBox")) {
+        const w = clone.getAttribute("width") || "32";
+        const h = clone.getAttribute("height") || "32";
+        clone.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      }
+      const svgMarkup = new XMLSerializer().serializeToString(clone);
+      faviconEl.href = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
+    })();
+
     function showGameView() {
       document.getElementById("landing-view").style.display = "none";
       document.getElementById("game-view").classList.add("active");
@@ -4438,19 +4521,26 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       ["A30", "English Opening: Symmetrical Variation", "c4 c5 Nc3 Nf6 g3 g6"]
     ];
 
-    const RAW_OPENINGS = FALLBACK_OPENINGS;
+    let OPENINGS_DB = [];
+    let OPENING_TREE = { children: {}, openings: [] };
+    let EXPLORER_COURSES = [];
 
-    const OPENINGS_DB = RAW_OPENINGS
-      .filter((row) => row[2] && row[2].trim().length > 0)
-      .map(([eco, name, line]) => ({
-        eco,
-        name,
-        moves: line.trim().split(/\s+/)
-      }));
+    function initOpeningsData(sourceList) {
+      OPENINGS_DB = sourceList
+        .map((row) => {
+          const eco = row[0];
+          const name = row[1];
+          const line = row.length >= 4 ? row[3] : row[2];
+          return { eco, name, line };
+        })
+        .filter((item) => item.line && item.line.trim().length > 0)
+        .map(({ eco, name, line }) => ({
+          eco,
+          name,
+          moves: line.trim().split(/\s+/)
+        }));
 
-    // Build Trie for instant O(ply) opening detection & weighted AI theory selection
-    const OPENING_TREE = { children: {}, openings: [] };
-    (function buildOpeningTree() {
+      OPENING_TREE = { children: {}, openings: [] };
       OPENINGS_DB.forEach((entry) => {
         let node = OPENING_TREE;
         entry.moves.forEach((san, idx) => {
@@ -4462,7 +4552,38 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
           node.openings.push(entry);
         });
       });
-    })();
+
+      if (typeof generateUnlimitedCourses === "function" && typeof EXPLORER_COURSES !== "undefined") {
+        EXPLORER_COURSES = generateUnlimitedCourses();
+        if (typeof updateExplorerCounts === "function") updateExplorerCounts();
+      }
+    }
+
+    initOpeningsData(FALLBACK_OPENINGS);
+
+    async function loadExternalOpenings() {
+      const paths = ["/openings.json", "openings.json"];
+      for (const path of paths) {
+        try {
+          const res = await fetch(path);
+          if (!res.ok) continue;
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : (data.openings || []);
+          if (list.length > 0) {
+            initOpeningsData(list);
+            if (typeof renderExplorerCourseList === "function") renderExplorerCourseList();
+            if (typeof updateHistoryPanel === "function") updateHistoryPanel();
+            console.log(`Loaded ${list.length} openings from ${path}`);
+            return;
+          }
+        } catch (err) {
+          // Try next path
+        }
+      }
+      console.warn("Could not fetch openings.json; using fallback openings.");
+    }
+
+    loadExternalOpenings();
 
     function detectOpeningName(customHistory = null) {
       const hist = customHistory || (game ? game.history() : []);
@@ -5696,15 +5817,15 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       };
     }
 
-    // Build 200 Courses: 100 White Repertoire + 100 Black Repertoire
-    const EXPLORER_COURSES = (function generate200Courses() {
+    // Build Unlimited Courses: All White + All Black openings from database
+    function generateUnlimitedCourses() {
       const validPool = OPENINGS_DB.filter((o) => o.moves.length >= 4);
       const courses = [];
 
-      for (let i = 0; i < 100; i++) {
-        const base = validPool[i % validPool.length];
-        const variantSuffix = i >= validPool.length ? ` (Line ${Math.floor(i / validPool.length) + 1})` : "";
-        const title = `${base.eco} — ${base.name}${variantSuffix}`;
+      // Generate all possible White opening courses
+      for (let i = 0; i < validPool.length; i++) {
+        const base = validPool[i];
+        const title = `${base.eco} — ${base.name}`;
         const maxPlies = Math.min(base.moves.length, 12);
         const movesSlice = base.moves.slice(0, maxPlies);
         const steps = movesSlice.map((san, idx) =>
@@ -5726,10 +5847,10 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         });
       }
 
-      for (let i = 0; i < 100; i++) {
+      // Generate all possible Black opening courses (different indexing for variety)
+      for (let i = 0; i < validPool.length; i++) {
         const base = validPool[(i * 3 + 7) % validPool.length];
-        const variantSuffix = i >= validPool.length ? ` (Defense ${Math.floor(i / validPool.length) + 1})` : "";
-        const title = `${base.eco} — ${base.name}${variantSuffix}`;
+        const title = `${base.eco} — ${base.name}`;
         const maxPlies = Math.min(base.moves.length, 12);
         const movesSlice = base.moves.slice(0, maxPlies);
         const steps = movesSlice.map((san, idx) =>
@@ -5752,8 +5873,29 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       }
 
       return courses;
-    })();
+    }
 
+    EXPLORER_COURSES = generateUnlimitedCourses();
+
+    function updateExplorerCounts() {
+      const total = EXPLORER_COURSES.length;
+      const whiteCount = EXPLORER_COURSES.filter((c) => c.side === "w").length;
+      const blackCount = EXPLORER_COURSES.filter((c) => c.side === "b").length;
+
+      const sub = document.getElementById("explorer-subtitle");
+      if (sub) sub.textContent = `Explore ${total.toLocaleString()} opening courses — answer a question before every move!`;
+
+      const wBtn = document.getElementById("exp-tab-w");
+      if (wBtn) wBtn.textContent = `♔ White Repertoire (${whiteCount.toLocaleString()})`;
+
+      const bBtn = document.getElementById("exp-tab-b");
+      if (bBtn) bBtn.textContent = `♚ Black Repertoire (${blackCount.toLocaleString()})`;
+
+      const searchInput = document.getElementById("exp-search-input");
+      if (searchInput) searchInput.placeholder = `Search ${total.toLocaleString()} openings...`;
+    }
+
+    updateExplorerCounts();
     const explorerModal = document.getElementById("explorer-modal");
 
     function openExplorerModal() {
@@ -5788,6 +5930,11 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       const cat = document.getElementById("exp-cat-filter").value;
       const query = document.getElementById("exp-search-input").value.trim().toLowerCase();
       const listEl = document.getElementById("exp-courses-list");
+
+      if (listEl._lazyObserver) {
+        listEl._lazyObserver.disconnect();
+        listEl._lazyObserver = null;
+      }
       listEl.innerHTML = "";
 
       const filtered = EXPLORER_COURSES.filter((c) => {
@@ -5799,28 +5946,55 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         return true;
       });
 
-      document.getElementById("exp-showing-count").textContent = `Showing ${filtered.length} ${explorerSideTab === "w" ? "White" : "Black"} courses`;
-      document.getElementById("exp-mastered-count").textContent = `Mastered: ${masteredCourses.size} / 200`;
+      document.getElementById("exp-showing-count").textContent =
+        `Showing ${filtered.length.toLocaleString()} ${explorerSideTab === "w" ? "White" : "Black"} courses`;
 
-      filtered.forEach((course) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "set-item-btn";
-        const isDone = masteredCourses.has(course.id);
-        btn.innerHTML = `
-          <div style="min-width:0; flex:1;">
-            <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${isDone ? "✅ " : ""}${escapeHtml(course.title)}
+      const PAGE_SIZE = 30;
+      let renderedCount = 0;
+
+      const sentinel = document.createElement("div");
+      sentinel.className = "lazy-load-sentinel";
+      listEl.appendChild(sentinel);
+
+      function appendNextBatch() {
+        const nextSlice = filtered.slice(renderedCount, renderedCount + PAGE_SIZE);
+        nextSlice.forEach((course) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "set-item-btn";
+          btn.innerHTML = `
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${escapeHtml(course.title)}
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+                ${escapeHtml(course.moves.slice(0, 8).join(" "))}${course.moves.length > 8 ? " ..." : ""}
+              </div>
             </div>
-            <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
-              ${escapeHtml(course.moves.slice(0, 8).join(" "))}${course.moves.length > 8 ? " ..." : ""}
-            </div>
-          </div>
-          <span class="set-item-tag">${course.category}</span>
-        `;
-        btn.addEventListener("click", () => startExplorerCourse(course));
-        listEl.appendChild(btn);
-      });
+            <span class="set-item-tag">${course.category}</span>
+          `;
+          btn.addEventListener("click", () => startExplorerCourse(course));
+          listEl.insertBefore(btn, sentinel);
+        });
+        renderedCount += nextSlice.length;
+
+        if (renderedCount >= filtered.length) {
+          if (listEl._lazyObserver) listEl._lazyObserver.disconnect();
+          sentinel.remove();
+        }
+      }
+
+      appendNextBatch();
+
+      if (renderedCount < filtered.length) {
+        const observer = new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            appendNextBatch();
+          }
+        }, { root: listEl, threshold: 0.1 });
+        observer.observe(sentinel);
+        listEl._lazyObserver = observer;
+      }
     }
 
     function startExplorerCourse(course) {
@@ -5891,14 +6065,12 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         `Playing as ${course.side === "w" ? "White" : "Black"} • Ply ${Math.min(explorerPlyIndex + 1, totalSteps)} of ${totalSteps}`;
 
       if (explorerPlyIndex >= totalSteps) {
-        masteredCourses.add(course.id);
-        saveMasteredCourses();
         document.getElementById("exp-question-box").style.display = "none";
         document.getElementById("exp-explain-box").style.display = "block";
         document.getElementById("exp-opening-qa").style.display = "none";
-        document.getElementById("exp-revealed-move").textContent = "🎉 Line Mastered!";
+        document.getElementById("exp-revealed-move").textContent = "🎉 Opening Completed!";
         document.getElementById("exp-why-text").textContent =
-          `You completed all ${totalSteps} plies of ${course.title}. Pick another opening from the 200-course library or replay this line!`;
+          `You completed all ${totalSteps} plies of ${course.title}. Pick another opening from the library or replay this line!`;
         const nextBtn = document.getElementById("exp-next-step-btn");
         nextBtn.textContent = "Browse Next Opening →";
         nextBtn.onclick = openExplorerModal;
