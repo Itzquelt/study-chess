@@ -1959,7 +1959,7 @@
         </div>
 
         <button type="button" class="hero-sub-btn" id="hero-explorer-btn" style="width:100%; max-width:360px; margin-top:10px; border-color:rgba(52,211,153,0.45); color:#a7f3d0;">
-          <span>📖 Opening Explorer (3,500+ White &amp; Black Courses)</span>
+          <span>📖 Opening Explorer (200 White &amp; Black Courses)</span>
         </button>
 
         <button type="button" class="disclaimer-link" id="open-disclaimer-btn" style="margin-top: 24px;">
@@ -2553,7 +2553,7 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       <p>How AI was used in the development of Project Stellarr</p>
       <div class="disclaimer-body">
         <p><strong>Chess Opponent:</strong> The computer opponent uses a local minimax search algorithm with alpha-beta pruning, transposition tables, and quiescence search running directly in your browser—no external AI servers or user data are involved.</p>
-        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen was used in the development of Project Stellarr.</p>
+        <p><strong>What AI models were used:</strong> Google Gemini 4 Hydrogen High and NVIDIA Nemotron 3 Ultra was used in the development of Project Stellarr.</p>
         <p>Hosted by Cloudflare</p>
       </div>
       <button type="button" class="action-btn" id="close-disclaimer-btn" style="margin: 0;">Close</button>
@@ -6837,8 +6837,8 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       document.getElementById("coach-opp-subtitle").textContent =
         `Opponent: ${opp.name} • Pick an opening (you will automatically play its side):`;
       document.getElementById("coach-search-input").value = "";
-      renderCoachOpeningsList();
       coachOpeningModal.classList.add("active");
+      renderCoachOpeningsList();
     }
 
     document.getElementById("coach-tab-w").addEventListener("click", () => {
@@ -6870,6 +6870,62 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
       const cat = document.getElementById("coach-cat-filter").value;
       const q = document.getElementById("coach-search-input").value.trim().toLowerCase();
       const listEl = document.getElementById("coach-openings-list");
+
+      listEl.innerHTML = "";
+      listEl.scrollTop = 0;
+
+      const filtered = EXPLORER_COURSES.filter((c) => {
+        if (c.side !== coachSideTab) return false;
+        if (cat !== "ALL" && c.category !== cat) return false;
+        if (q && !c.title.toLowerCase().includes(q) && !c.moves.join(" ").toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const PAGE_SIZE = 30;
+      let renderedCount = 0;
+
+      function appendNextBatch() {
+        if (renderedCount >= filtered.length) return;
+        const nextSlice = filtered.slice(renderedCount, renderedCount + PAGE_SIZE);
+        nextSlice.forEach((course) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "set-item-btn";
+          btn.innerHTML = `
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${escapeHtml(course.title)}
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+                ${escapeHtml(course.moves.slice(0, 8).join(" "))}${course.moves.length > 8 ? " ..." : ""}
+              </div>
+            </div>
+            <span class="set-item-tag">${course.category}</span>
+          `;
+          btn.addEventListener("click", () => startCoachMatch(pendingCoachTierKey, pendingCoachOpponent, course));
+          listEl.appendChild(btn);
+        });
+        renderedCount += nextSlice.length;
+      }
+
+      appendNextBatch();
+
+      listEl.onscroll = () => {
+        if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 80) {
+          appendNextBatch();
+        }
+      };
+    }
+
+    function renderCoachOpeningsList() {
+      const cat = document.getElementById("coach-cat-filter").value;
+      const q = document.getElementById("coach-search-input").value.trim().toLowerCase();
+      const listEl = document.getElementById("coach-openings-list");
+
+      if (listEl._lazyObserver) {
+        listEl._lazyObserver.disconnect();
+        listEl._lazyObserver = null;
+      }
       listEl.innerHTML = "";
 
       const filtered = EXPLORER_COURSES.filter((c) => {
@@ -6879,24 +6935,52 @@ What protocol assigns IP addresses automatically? | DHCP | DNS | ARP | SMTP</tex
         return true;
       });
 
-      filtered.forEach((course) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "set-item-btn";
-        btn.innerHTML = `
-          <div style="min-width:0; flex:1;">
-            <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${escapeHtml(course.title)}
+      const PAGE_SIZE = 30;
+      let renderedCount = 0;
+
+      const sentinel = document.createElement("div");
+      sentinel.className = "lazy-load-sentinel";
+      listEl.appendChild(sentinel);
+
+      function appendNextBatch() {
+        const nextSlice = filtered.slice(renderedCount, renderedCount + PAGE_SIZE);
+        nextSlice.forEach((course) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "set-item-btn";
+          btn.innerHTML = `
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:800; color:#ffffff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${escapeHtml(course.title)}
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+                ${escapeHtml(course.moves.slice(0, 8).join(" "))}${course.moves.length > 8 ? " ..." : ""}
+              </div>
             </div>
-            <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
-              ${escapeHtml(course.moves.slice(0, 8).join(" "))}
-            </div>
-          </div>
-          <span class="set-item-tag">${course.category}</span>
-        `;
-        btn.addEventListener("click", () => startCoachMatch(pendingCoachTierKey, pendingCoachOpponent, course));
-        listEl.appendChild(btn);
-      });
+            <span class="set-item-tag">${course.category}</span>
+          `;
+          btn.addEventListener("click", () => startCoachMatch(pendingCoachTierKey, pendingCoachOpponent, course));
+          listEl.insertBefore(btn, sentinel);
+        });
+        renderedCount += nextSlice.length;
+
+        if (renderedCount >= filtered.length) {
+          if (listEl._lazyObserver) listEl._lazyObserver.disconnect();
+          sentinel.remove();
+        }
+      }
+
+      appendNextBatch();
+
+      if (renderedCount < filtered.length) {
+        const observer = new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            appendNextBatch();
+          }
+        }, { root: listEl, threshold: 0.1 });
+        observer.observe(sentinel);
+        listEl._lazyObserver = observer;
+      }
     }
 
     function startCoachMatch(tierKey, opp, course) {
