@@ -831,6 +831,14 @@
     .sq.light { background: var(--light); }
     .sq.dark { background: var(--dark); }
     .sq.last-move { background-image: linear-gradient(rgba(250, 204, 21, 0.42), rgba(250, 204, 21, 0.42)); }
+    .sq.premove-from {
+      background-image: linear-gradient(rgba(244, 63, 94, 0.34), rgba(244, 63, 94, 0.34));
+      box-shadow: inset 0 0 0 3px rgba(251, 113, 133, 0.78);
+    }
+    .sq.premove-to {
+      background-image: linear-gradient(rgba(244, 63, 94, 0.42), rgba(244, 63, 94, 0.42));
+      box-shadow: inset 0 0 0 3px rgba(251, 113, 133, 0.92);
+    }
     .sq.selected { box-shadow: inset 0 0 0 4px #38bdf8; }
     .sq.in-check { background: #e05a70 !important; }
     .sq.marked-red.light { background: #eb7d6a !important; }
@@ -3475,6 +3483,112 @@
     let pendingPromotion = null;
     let boardFlipped = false;
 
+    // Premoves with Question Gate State
+    let queuedPremove = null;       // { from, to, promotion } locked in after answering correctly
+    let pendingPremove = null;      // { from, to, promotion } waiting on Question Gate
+    let premoveGateActive = false;  // true while Question Gate prompt is displayed
+    let pendingPromotionIsPremove = false;
+
+    function canQueuePremoveNow() {
+      if (!game || !gameStarted || game.game_over()) return false;
+      if (!["ai", "coach", "online"].includes(gameMode)) return false;
+      return game.turn() !== playerColor;
+    }
+
+    function clearPremove(rerender = true) {
+      const hadAny = !!(queuedPremove || pendingPremove || premoveGateActive);
+      queuedPremove = null;
+      pendingPremove = null;
+      if (premoveGateActive) {
+        premoveGateActive = false;
+        if (swapTimer) { clearTimeout(swapTimer); swapTimer = null; }
+        document.getElementById("quiz-box").style.display = "none";
+        document.getElementById("countdown-bar").style.display = "none";
+        if (canQueuePremoveNow()) {
+          const oppName = currentOpponent ? currentOpponent.name : "Opponent";
+          setBadge(gameMode === "online" ? `Waiting for ${oppName}...` : `${oppName} is thinking...`, true);
+        }
+      }
+      if (hadAny && rerender) {
+        selectedSquare = null;
+        legalTargets = [];
+        renderBoard();
+      }
+    }
+
+    function getPremoveTargetsForSquare(sqName, piece) {
+      if (!game || !piece || (frozenSquare && sqName === frozenSquare)) return [];
+      const f = "abcdefgh".indexOf(sqName[0]);
+      const r = parseInt(sqName[1], 10);
+      if (f < 0 || r < 1 || r > 8) return [];
+
+      const targets = new Set();
+      const addSq = (nf, nr) => {
+        if (nf >= 0 && nf < 8 && nr >= 1 && nr <= 8) {
+          const sq = "abcdefgh"[nf] + nr;
+          if (sq !== sqName && (!frozenSquare || sq !== frozenSquare)) targets.add(sq);
+        }
+      };
+      const addRays = (dirs) => {
+        dirs.forEach(([df, dr]) => {
+          for (let step = 1; step <= 7; step++) {
+            const nf = f + df * step;
+            const nr = r + dr * step;
+            if (nf < 0 || nf > 7 || nr < 1 || nr > 8) break;
+            addSq(nf, nr);
+          }
+        });
+      };
+
+      if (piece.type === "p") {
+        const dir = piece.color === "w" ? 1 : -1;
+        const startRank = piece.color === "w" ? 2 : 7;
+        addSq(f, r + dir);
+        if (r === startRank) addSq(f, r + dir * 2);
+        addSq(f - 1, r + dir);
+        addSq(f + 1, r + dir);
+        if (isGambitSide(piece.color)) {
+          getGambitQueenTargets(sqName).forEach((sq) => targets.add(sq));
+        }
+      } else if (piece.type === "n") {
+        [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(([df, dr]) => addSq(f + df, r + dr));
+      } else if (piece.type === "b") {
+        addRays([[-1,-1],[-1,1],[1,-1],[1,1]]);
+      } else if (piece.type === "r") {
+        addRays([[-1,0],[1,0],[0,-1],[0,1]]);
+      } else if (piece.type === "q") {
+        addRays([[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]);
+      } else if (piece.type === "k") {
+        for (let df = -1; df <= 1; df++) {
+          for (let dr = -1; dr <= 1; dr++) {
+            if (df !== 0 || dr !== 0) addSq(f + df, r + dr);
+          }
+        }
+        const castlingRights = game.fen().split(" ")[2] || "";
+        if (piece.color === "w" && sqName === "e1") {
+          if (castlingRights.includes("K")) addSq(6, 1);
+          if (castlingRights.includes("Q")) addSq(2, 1);
+        } else if (piece.color === "b" && sqName === "e8") {
+          if (castlingRights.includes("k")) addSq(6, 8);
+          if (castlingRights.includes("q")) addSq(2, 8);
+        }
+      }
+
+      return [...targets];
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (queuedPremove || pendingPremove || premoveGateActive) {
+          clearPremove(true);
+        } else if (selectedSquare) {
+          selectedSquare = null;
+          legalTargets = [];
+          renderBoard();
+        }
+      }
+    });
+
     // Play with Coach Mode State
     let selectingForCoach = false;
     let pendingCoachTierKey = "intermediate";
@@ -4096,6 +4210,20 @@
         }
       }
 
+      // Dashed preview arrow for queued premove
+      if (queuedPremove) {
+        const p1 = center(queuedPremove.from), p2 = center(queuedPremove.to);
+        if (p1 && p2) {
+          const shape = arrowShape(p1, p2, 0.82, isKnightDelta(queuedPremove.from, queuedPremove.to), "rgba(244, 63, 94, 0.42)", "#fb7185");
+          if (shape) {
+            shape.setAttribute("stroke-dasharray", "10, 7");
+            shape.setAttribute("stroke-width", Math.max(2.5, (w / 8) * 0.045));
+            shape.setAttribute("stroke-opacity", "0.95");
+            svg.append(shape);
+          }
+        }
+      }
+
       drawnArrows.forEach((a) => {
         const p1 = center(a.from), p2 = center(a.to);
         if (p1 && p2) {
@@ -4148,6 +4276,8 @@
           sqEl.dataset.square = sqName;
 
           if (lastMoveSquares.includes(sqName)) sqEl.classList.add("last-move");
+          if (queuedPremove && queuedPremove.from === sqName) sqEl.classList.add("premove-from");
+          if (queuedPremove && queuedPremove.to === sqName) sqEl.classList.add("premove-to");
           if (selectedSquare === sqName) sqEl.classList.add("selected");
           if (markedSquares.has(sqName)) sqEl.classList.add("marked-red");
           if (frozenSquare === sqName) sqEl.classList.add("frozen-piece");
@@ -4212,6 +4342,10 @@
 
       if (e.button === 2) {
         e.preventDefault();
+        if (queuedPremove || pendingPremove || premoveGateActive) {
+          clearPremove(true);
+          return;
+        }
         rightDragStart = liveSq = cell.dataset.square;
         const br = boardElRef.getBoundingClientRect();
         const r = cell.getBoundingClientRect();
@@ -4226,20 +4360,24 @@
         renderBoard();
       }
 
-      if (!game || !gameStarted || !canMove || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
+      const isPremove = canQueuePremoveNow();
+      if (!game || !gameStarted || (!canMove && !isPremove) || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
       const from = cell.dataset.square;
       if (frozenSquare && from === frozenSquare) {
         setBadge("❄️ Piece Frozen (Big TTT)", false);
         return;
       }
       const piece = game.get(from);
-      if (!piece || piece.color !== getActiveColor()) return;
+      const allowedColor = isPremove ? playerColor : getActiveColor();
+      if (!piece || piece.color !== allowedColor) return;
 
       e.preventDefault();
       suppressClick = true;
       const wasSelected = selectedSquare === from;
       selectedSquare = from;
-      legalTargets = getLegalTargetsForSquare(from, piece);
+      legalTargets = isPremove
+        ? getPremoveTargetsForSquare(from, piece)
+        : getLegalTargetsForSquare(from, piece);
       renderBoard();
 
       const original = boardElRef.querySelector(`[data-square="${from}"] .piece-wrap`);
@@ -4320,7 +4458,11 @@
       drag.ghost.remove();
 
       if (to && to !== drag.from && legalTargets.includes(to)) {
-        attemptMove(drag.from, to);
+        if (canQueuePremoveNow()) {
+          attemptPremove(drag.from, to);
+        } else {
+          attemptMove(drag.from, to);
+        }
         suppressClick = false;
       } else {
         const isClick = to === drag.from;
@@ -4362,15 +4504,19 @@
     }
 
     function selectSquare(sqName) {
-      if (!game || !gameStarted || !canMove || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
+      const isPremove = canQueuePremoveNow();
+      if (!game || !gameStarted || (!canMove && !isPremove) || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
       if (frozenSquare && sqName === frozenSquare) {
         setBadge("❄️ Piece Frozen (Big TTT)", false);
         return;
       }
       const piece = game.get(sqName);
-      if (piece && piece.color === getActiveColor()) {
+      const allowedColor = isPremove ? playerColor : getActiveColor();
+      if (piece && piece.color === allowedColor) {
         selectedSquare = sqName;
-        legalTargets = getLegalTargetsForSquare(sqName, piece);
+        legalTargets = isPremove
+          ? getPremoveTargetsForSquare(sqName, piece)
+          : getLegalTargetsForSquare(sqName, piece);
       } else {
         selectedSquare = null;
         legalTargets = [];
@@ -4379,9 +4525,14 @@
     }
 
     function handleSquareClick(sqName) {
-      if (!game || !gameStarted || !canMove || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
+      const isPremove = canQueuePremoveNow();
+      if (!game || !gameStarted || (!canMove && !isPremove) || game.game_over() || gameMode === "explorer" || gameMode === "review") return;
       if (selectedSquare && legalTargets.includes(sqName)) {
-        attemptMove(selectedSquare, sqName);
+        if (isPremove) {
+          attemptPremove(selectedSquare, sqName);
+        } else {
+          attemptMove(selectedSquare, sqName);
+        }
         return;
       }
       if (selectedSquare === sqName) {
@@ -4396,8 +4547,9 @@
     // --- Pawn Promotion Modal ---
     const promotionModal = document.getElementById("promotion-modal");
 
-    function openPromotionModal(fromSq, toSq, color) {
+    function openPromotionModal(fromSq, toSq, color, isPremove = false) {
       pendingPromotion = { from: fromSq, to: toSq };
+      pendingPromotionIsPremove = isPremove;
       const choicesEl = document.getElementById("promo-choices");
       choicesEl.innerHTML = "";
 
@@ -4415,8 +4567,15 @@
         btn.innerHTML = `<div class="piece-svg ${color === "w" ? "white-piece" : "black-piece"}">${pieceSVG(type)}</div><span>${label}</span>`;
         btn.addEventListener("click", () => {
           const pending = pendingPromotion;
+          const wasPremove = pendingPromotionIsPremove;
           closePromotionModal();
-          if (pending) finalizeMove(pending.from, pending.to, type);
+          if (pending) {
+            if (wasPremove) {
+              queuePremoveWithGate(pending.from, pending.to, type);
+            } else {
+              finalizeMove(pending.from, pending.to, type);
+            }
+          }
         });
         choicesEl.appendChild(btn);
       });
@@ -4426,7 +4585,186 @@
 
     function closePromotionModal() {
       pendingPromotion = null;
+      pendingPromotionIsPremove = false;
       promotionModal.classList.remove("active");
+    }
+
+    function attemptPremove(fromSq, toSq) {
+      if (!canQueuePremoveNow()) return;
+      if (frozenSquare && fromSq === frozenSquare) return;
+
+      const piece = game.get(fromSq);
+      if (!piece || piece.color !== playerColor) return;
+
+      const validTargets = getPremoveTargetsForSquare(fromSq, piece);
+      if (!validTargets.includes(toSq)) {
+        selectedSquare = null;
+        legalTargets = [];
+        renderBoard();
+        return;
+      }
+
+      selectedSquare = null;
+      legalTargets = [];
+      renderBoard();
+
+      const isPromotion = piece.type === "p" &&
+        ((playerColor === "w" && toSq[1] === "8") || (playerColor === "b" && toSq[1] === "1"));
+
+      if (isPromotion) {
+        openPromotionModal(fromSq, toSq, playerColor, true);
+        return;
+      }
+
+      queuePremoveWithGate(fromSq, toSq, "q");
+    }
+
+    function queuePremoveWithGate(fromSq, toSq, promoType = "q") {
+      if (!canQueuePremoveNow()) return;
+
+      // If no questions exist in the active bank, lock in immediately
+      if (!questionBank.length) {
+        queuedPremove = { from: fromSq, to: toSq, promotion: promoType };
+        pendingPremove = null;
+        premoveGateActive = false;
+        setBadge("⚡ Premove Queued (Esc to Clear)", false);
+        renderBoard();
+        return;
+      }
+
+      // Mandatory Question Gate BEFORE the premove is locked in
+      pendingPremove = { from: fromSq, to: toSq, promotion: promoType };
+      premoveGateActive = true;
+      setBadge("⚡ Answer to Lock In Premove", true);
+
+      let idx;
+      if (questionBank.length === 1) {
+        idx = 0;
+      } else {
+        do {
+          idx = Math.floor(Math.random() * questionBank.length);
+        } while (idx === lastQuestionIndex);
+      }
+      lastQuestionIndex = idx;
+      const item = questionBank[idx];
+
+      const quizBox = document.getElementById("quiz-box");
+      const qText = document.getElementById("q-text");
+      const qOpts = document.getElementById("q-options");
+      const fb = document.getElementById("feedback");
+      const bar = document.getElementById("countdown-bar");
+
+      quizBox.style.display = "block";
+      bar.style.display = "none";
+      fb.style.color = "#38bdf8";
+      fb.textContent = `Premove Gate (${fromSq.toUpperCase()} → ${toSq.toUpperCase()}): Answer correctly to lock in.`;
+      qText.textContent = item.q;
+      qOpts.innerHTML = "";
+
+      const shuffled = [...item.options].sort(() => Math.random() - 0.5);
+      shuffled.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "opt-btn";
+        btn.textContent = opt;
+        btn.addEventListener("click", () => handlePremoveGateChoice(btn, opt === item.correct));
+        qOpts.appendChild(btn);
+      });
+    }
+
+    function handlePremoveGateChoice(btnEl, isCorrect) {
+      const fb = document.getElementById("feedback");
+      const allBtns = document.querySelectorAll("#q-options .opt-btn");
+      allBtns.forEach((b) => (b.disabled = true));
+
+      if (!canQueuePremoveNow() || !pendingPremove) {
+        pendingPremove = null;
+        premoveGateActive = false;
+        return;
+      }
+
+      if (isCorrect) {
+        btnEl.classList.add("correct-highlight");
+        streak++;
+        updateStreakDisplay();
+
+        queuedPremove = pendingPremove;
+        pendingPremove = null;
+        premoveGateActive = false;
+
+        fb.style.color = "#4ade80";
+        fb.textContent = `Correct! Premove locked in (${queuedPremove.from.toUpperCase()} → ${queuedPremove.to.toUpperCase()}). Right-click or Esc to clear.`;
+        setBadge("⚡ Premove Queued (Esc to Clear)", false);
+        renderBoard();
+      } else {
+        btnEl.classList.add("wrong-highlight");
+        streak = 0;
+        updateStreakDisplay();
+
+        // Reject and cancel the premove attempt
+        pendingPremove = null;
+        premoveGateActive = false;
+        selectedSquare = null;
+        legalTargets = [];
+
+        fb.style.color = "#fda4af";
+        fb.textContent = "Incorrect! Premove rejected — try queuing again to answer a new question.";
+        const oppName = currentOpponent ? currentOpponent.name : "Opponent";
+        setBadge(gameMode === "online" ? `Waiting for ${oppName}...` : `${oppName} is thinking...`, true);
+        renderBoard();
+      }
+    }
+
+    function processTurnAfterOpponentMove() {
+      if (!game || !gameStarted || game.game_over()) {
+        queuedPremove = null;
+        pendingPremove = null;
+        premoveGateActive = false;
+        return;
+      }
+
+      if (premoveGateActive || pendingPremove) {
+        pendingPremove = null;
+        premoveGateActive = false;
+      }
+
+      if (gameMode === "coach") updateCoachGuidance();
+
+      if (queuedPremove) {
+        const pm = queuedPremove;
+        queuedPremove = null;
+        closePromotionModal();
+
+        const piece = game.get(pm.from);
+        const isFrozen = frozenSquare && pm.from === frozenSquare;
+        const isLegalStandard = !isFrozen && piece && piece.color === playerColor &&
+          game.moves({ square: pm.from, verbose: true }).some((m) => m.to === pm.to);
+        const isLegalGambit = !isFrozen && isGambitPawnAt(pm.from) &&
+          getGambitQueenTargets(pm.from).includes(pm.to);
+
+        if (isLegalStandard) {
+          canMove = true;
+          finalizeMove(pm.from, pm.to, pm.promotion || "q");
+          return;
+        } else if (isLegalGambit) {
+          canMove = true;
+          finalizeGambitMove(pm.from, pm.to);
+          return;
+        } else {
+          selectedSquare = null;
+          legalTargets = [];
+          renderBoard();
+          askQuestion();
+          const fb = document.getElementById("feedback");
+          if (fb && questionBank.length > 0) {
+            fb.style.color = "#fbbf24";
+            fb.textContent = "Queued premove canceled (illegal after opponent's move).";
+          }
+          return;
+        }
+      }
+
+      askQuestion();
     }
 
     document.getElementById("cancel-promo-btn").addEventListener("click", () => {
@@ -5458,8 +5796,7 @@
 
       if (!game.game_over()) {
         applyClockIncrement(aiColor);
-        if (gameMode === "coach") updateCoachGuidance();
-        askQuestion();
+        processTurnAfterOpponentMove();
       }
     }
 
@@ -5471,6 +5808,9 @@
       if (aiTimeout) { clearTimeout(aiTimeout); aiTimeout = null; }
       if (unlockTimeout) { clearTimeout(unlockTimeout); unlockTimeout = null; }
       if (endGameTimeout) { clearTimeout(endGameTimeout); endGameTimeout = null; }
+      queuedPremove = null;
+      pendingPremove = null;
+      premoveGateActive = false;
       stopMatchClock();
       dismissMovePopup();
     }
@@ -7000,7 +7340,7 @@
         updateStatus();
 
         if (!game.game_over()) {
-          askQuestion();
+          processTurnAfterOpponentMove();
         }
       } else if (msg.t === "timeout") {
         if (gameStarted) {
