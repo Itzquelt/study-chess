@@ -688,6 +688,8 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: 12px;
+      position: relative;
+      overflow: visible;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
     .pbar.top { margin-bottom: 10px; }
@@ -724,12 +726,14 @@
       flex-direction: column;
       min-width: 0;
       flex: 1;
+      overflow: visible;
     }
     .pname-row {
       display: flex;
       align-items: center;
       gap: 7px;
       min-width: 0;
+      overflow: visible;
     }
     .pname {
       font-weight: 700;
@@ -782,12 +786,19 @@
       display: none;
     }
     .elo-pill-interactive {
+      position: relative;
+      z-index: 2;
+      pointer-events: auto;
       cursor: pointer;
       border-radius: 6px;
+      user-select: none;
       transition: filter 0.15s ease, transform 0.12s ease;
     }
     .elo-pill-interactive:hover {
       filter: brightness(1.18);
+    }
+    #elo-breakdown-popover:not(.pinned) {
+      pointer-events: none;
     }
     #elo-breakdown-popover {
       position: fixed;
@@ -4583,10 +4594,13 @@
           };
         }
         if (gameMode === "pvp") {
+          const selfElo = c === "w" && typeof getSelfEloBreakdown === "function" ? getSelfEloBreakdown() : null;
           return {
             name: c === "w" ? "Player 1" : "Player 2",
             title: "Local 1v1 • Same Board",
-            pill: "",
+            hasEloBreakdown: Boolean(selfElo),
+            eloBreakdown: selfElo,
+            pill: selfElo ? `${selfElo.combinedElo} Elo` : "",
             tierKey: "",
             avatarSrc: null,
             emoji: c === "w" ? "⚪" : "⚫"
@@ -4597,25 +4611,38 @@
             const acc = typeof currentAccount !== "undefined" ? currentAccount : null;
             const displayName = (acc && acc.username) || onlineUsername || "You";
             const equippedTitle = (acc && acc.selectedTitle && CHESS_TITLES[acc.selectedTitle]) ? acc.selectedTitle : null;
+            const selfElo = typeof getSelfEloBreakdown === "function"
+              ? getSelfEloBreakdown()
+              : { label: `${displayName} • Elo`, onlineElo: 400, botsElo: 400, combinedElo: 400 };
             return {
               name: displayName,
               title: (acc && acc.bio) ? acc.bio : `Online 1v1 • Room ${onlineRoomCode}`,
               titleBadge: equippedTitle,
-              hasEloBreakdown: Boolean(acc),
-              pill: acc ? `${getCombinedElo(acc)} Elo` : "400 Elo",
+              hasEloBreakdown: true,
+              eloBreakdown: selfElo,
+              pill: `${selfElo.combinedElo} Elo`,
               tierKey: "",
               avatarSrc: acc && acc.avatar ? acc.avatar : null,
               emoji: acc ? getInitials(acc.username) : (onlineUsername ? getInitials(onlineUsername) : "👤"),
               isMonogram: !!(acc ? !acc.avatar : onlineUsername)
             };
           }
-          const oppEloVal = parseOpponentOnlineElo(currentOpponent && currentOpponent.elo);
+          const oppBreakdown = typeof getOpponentEloBreakdown === "function"
+            ? getOpponentEloBreakdown(currentOpponent, "online")
+            : {
+                label: `${(currentOpponent && currentOpponent.name) || "Opponent"} • Elo`,
+                onlineElo: parseOpponentOnlineElo(currentOpponent && currentOpponent.elo),
+                botsElo: parseOpponentOnlineElo(currentOpponent && currentOpponent.elo),
+                combinedElo: parseOpponentOnlineElo(currentOpponent && currentOpponent.elo)
+              };
           const oppTitleBadge = parseOpponentTitleCode(currentOpponent && currentOpponent.title);
           return {
             name: currentOpponent ? currentOpponent.name : "Opponent",
             title: (currentOpponent && currentOpponent.subtitle) ? currentOpponent.subtitle : `Online 1v1 • Room ${onlineRoomCode}`,
             titleBadge: oppTitleBadge,
-            pill: `${oppEloVal} Elo`,
+            hasEloBreakdown: true,
+            eloBreakdown: oppBreakdown,
+            pill: `${oppBreakdown.combinedElo} Elo`,
             tierKey: "",
             avatarSrc: null,
             emoji: currentOpponent ? getInitials(currentOpponent.name) : "🌐",
@@ -4625,12 +4652,16 @@
         if (c === playerColor) {
           const acc = typeof currentAccount !== "undefined" ? currentAccount : null;
           const equippedTitle = (acc && acc.selectedTitle && CHESS_TITLES[acc.selectedTitle]) ? acc.selectedTitle : null;
+          const selfElo = typeof getSelfEloBreakdown === "function"
+            ? getSelfEloBreakdown()
+            : { label: "Guest • Elo", onlineElo: 400, botsElo: 400, combinedElo: 400 };
           return {
             name: acc ? acc.username : "You",
             title: (acc && acc.bio) ? acc.bio : "Student Challenger",
             titleBadge: equippedTitle,
-            hasEloBreakdown: Boolean(acc),
-            pill: acc ? `${getCombinedElo(acc)} Elo` : "",
+            hasEloBreakdown: true,
+            eloBreakdown: selfElo,
+            pill: `${selfElo.combinedElo} Elo`,
             tierKey: "",
             avatarSrc: acc && acc.avatar ? acc.avatar : null,
             emoji: acc ? getInitials(acc.username) : "👤",
@@ -4638,11 +4669,17 @@
           };
         }
         const tierLabel = (TIERS[activeTierKey] && TIERS[activeTierKey].label) || "AI";
+        const botBreakdown = currentOpponent && typeof getOpponentEloBreakdown === "function"
+          ? getOpponentEloBreakdown(currentOpponent, "bots")
+          : null;
         return {
           name: currentOpponent ? currentOpponent.name : "Opponent",
           title: currentOpponent ? (currentOpponent.subtitle || "") : "",
           titleBadge: currentOpponent ? parseOpponentTitleCode(currentOpponent.title) : null,
           pill: tierLabel,
+          eloPill: botBreakdown ? `${botBreakdown.combinedLabel} Elo` : "",
+          hasEloBreakdown: Boolean(botBreakdown),
+          eloBreakdown: botBreakdown,
           tierKey: activeTierKey,
           avatarSrc: resolveOpponentAvatarSrc(currentOpponent),
           emoji: (currentOpponent && currentOpponent.emoji) || "🤖"
@@ -4699,12 +4736,23 @@
         if (info.pill) {
           const pill = document.createElement("span");
           const extraCls = info.tierKey === "boss" ? " boss" : info.tierKey === "legend" ? " legend" : "";
-          pill.className = "tier-pill" + extraCls + (info.hasEloBreakdown ? " elo-pill-interactive" : "");
+          const isPillInteractive = Boolean(info.hasEloBreakdown && !info.eloPill);
+          pill.className = "tier-pill" + extraCls + (isPillInteractive ? " elo-pill-interactive" : "");
           pill.textContent = info.pill;
-          if (info.hasEloBreakdown && typeof attachEloPopoverTrigger === "function") {
-            attachEloPopoverTrigger(pill, el.id);
+          if (isPillInteractive && typeof attachEloPopoverTrigger === "function") {
+            attachEloPopoverTrigger(pill, el.id, info.eloBreakdown);
           }
           row.appendChild(pill);
+        }
+
+        if (info.eloPill) {
+          const eloBadge = document.createElement("span");
+          eloBadge.className = "tier-pill elo-pill-interactive";
+          eloBadge.textContent = info.eloPill;
+          if (info.hasEloBreakdown && typeof attachEloPopoverTrigger === "function") {
+            attachEloPopoverTrigger(eloBadge, el.id, info.eloBreakdown);
+          }
+          row.appendChild(eloBadge);
         }
 
         const sub = document.createElement("span");
@@ -4733,6 +4781,11 @@
 
       paintBar(document.getElementById("pTop"), topColor);
       paintBar(document.getElementById("pBot"), botColor);
+      const activeBarPopover = (typeof eloPopoverPinnedKey !== "undefined" && eloPopoverPinnedKey) ||
+        (typeof eloPopoverHoverKey !== "undefined" && eloPopoverHoverKey);
+      if ((activeBarPopover === "pTop" || activeBarPopover === "pBot") && typeof renderEloBreakdownPopover === "function") {
+        renderEloBreakdownPopover(activeBarPopover);
+      }
     }
 
     function setBankLocked(locked) {
@@ -6741,7 +6794,10 @@
           let modeEloLabel = "";
           if (gameMode === "online") {
             const oldOnline = Number(currentAccount.onlineElo) || 400;
-            const oppElo = parseOpponentOnlineElo(currentOpponent && currentOpponent.elo);
+            const rawOppOnline = currentOpponent && currentOpponent.onlineElo !== undefined
+              ? currentOpponent.onlineElo
+              : (currentOpponent && currentOpponent.elo);
+            const oppElo = parseOpponentOnlineElo(rawOppOnline);
             delta = calculateArcadeEloDelta(oldOnline, oppElo, resultType, "online");
             currentAccount.onlineElo = Math.max(100, oldOnline + delta);
             syncOneWayEloFloor(currentAccount);
@@ -8173,14 +8229,18 @@
     function getLocalOnlinePayloadMeta() {
       if (currentAccount) {
         normalizeAccountProfile(currentAccount);
+        const onlineElo = Number.isFinite(Number(currentAccount.onlineElo)) ? Number(currentAccount.onlineElo) : 400;
+        const botsElo = Number.isFinite(Number(currentAccount.botsElo)) ? Number(currentAccount.botsElo) : 400;
         return {
-          elo: Number.isFinite(Number(currentAccount.onlineElo)) ? Number(currentAccount.onlineElo) : 400,
+          elo: getCombinedElo(onlineElo, botsElo),
+          onlineElo,
+          botsElo,
           title: (currentAccount.selectedTitle && CHESS_TITLES[currentAccount.selectedTitle])
             ? currentAccount.selectedTitle
             : null
         };
       }
-      return { elo: 400, title: null };
+      return { elo: 400, onlineElo: 400, botsElo: 400, title: null };
     }
 
     function sendHostBankSync(sock = onlineSocket) {
@@ -8193,6 +8253,8 @@
         setFile: hostedRoomSet.file,
         tc: hostedRoomSet.tc,
         elo: meta.elo,
+        onlineElo: meta.onlineElo,
+        botsElo: meta.botsElo,
         title: meta.title
       }));
     }
@@ -8204,12 +8266,22 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.t === "start") {
-          const incomingOppElo = parseOpponentOnlineElo(msg.oppElo !== undefined ? msg.oppElo : msg.elo);
+          const rawOppOnline = msg.oppOnlineElo !== undefined ? msg.oppOnlineElo : (msg.onlineElo !== undefined ? msg.onlineElo : msg.elo);
+          const rawOppBots = msg.oppBotsElo !== undefined ? msg.oppBotsElo : (msg.botsElo !== undefined ? msg.botsElo : msg.elo);
+          const incomingOppOnlineElo = parseOpponentOnlineElo(rawOppOnline);
+          const incomingOppBotsElo = parseOpponentOnlineElo(rawOppBots);
+          const incomingOppElo = (msg.oppElo !== undefined || msg.elo !== undefined)
+            ? parseOpponentOnlineElo(msg.oppElo !== undefined ? msg.oppElo : msg.elo)
+            : getCombinedElo(incomingOppOnlineElo, incomingOppBotsElo);
           const incomingOppTitle = parseOpponentTitleCode(msg.oppTitle !== undefined ? msg.oppTitle : msg.title);
           if (startHandled) {
             if (currentOpponent) {
               if (msg.opp) currentOpponent.name = msg.opp;
-              if (msg.oppElo !== undefined || msg.elo !== undefined) currentOpponent.elo = incomingOppElo;
+              if (rawOppOnline !== undefined) currentOpponent.onlineElo = incomingOppOnlineElo;
+              if (rawOppBots !== undefined) currentOpponent.botsElo = incomingOppBotsElo;
+              if (msg.oppElo !== undefined || msg.elo !== undefined || rawOppOnline !== undefined || rawOppBots !== undefined) {
+                currentOpponent.elo = incomingOppElo;
+              }
               if (msg.oppTitle !== undefined || msg.title !== undefined) currentOpponent.title = incomingOppTitle;
               updatePlayerBars(false);
             }
@@ -8223,6 +8295,8 @@
               t: "start",
               opp: onlineUsername,
               elo: localMeta.elo,
+              onlineElo: localMeta.onlineElo,
+              botsElo: localMeta.botsElo,
               title: localMeta.title
             }));
           }
@@ -8235,7 +8309,9 @@
             msg.setName || fallbackSetName,
             msg.setFile || fallbackSetFile,
             incomingOppElo,
-            incomingOppTitle
+            incomingOppTitle,
+            incomingOppOnlineElo,
+            incomingOppBotsElo
           );
         } else if (msg.t === "err") {
           const errEl = document.getElementById(errorElId);
@@ -8300,6 +8376,8 @@
           t: "create",
           name: onlineUsername,
           elo: meta.elo,
+          onlineElo: meta.onlineElo,
+          botsElo: meta.botsElo,
           title: meta.title,
           set: setMeta.raw,
           setName: setMeta.name,
@@ -8345,6 +8423,8 @@
           t: "join",
           name: onlineUsername,
           elo: meta.elo,
+          onlineElo: meta.onlineElo,
+          botsElo: meta.botsElo,
           title: meta.title
         }));
         onlinePingTimer = setInterval(() => {
@@ -8391,7 +8471,7 @@
       return true;
     }
 
-    async function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed", setLabel = "", setFile = "", oppElo = 400, oppTitle = null) {
+    async function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed", setLabel = "", setFile = "", oppElo = 400, oppTitle = null, oppOnlineElo = undefined, oppBotsElo = undefined) {
       if (typeof Chess === "undefined") {
         alert("Chess engine is still loading, please try again in a moment.");
         return;
@@ -8420,6 +8500,8 @@
       showGameView();
       setActiveNav("nav-online-btn");
 
+      const parsedOppOnline = parseOpponentOnlineElo(oppOnlineElo !== undefined ? oppOnlineElo : oppElo);
+      const parsedOppBots = parseOpponentOnlineElo(oppBotsElo !== undefined ? oppBotsElo : oppElo);
       gameMode = "online";
       playerColor = normalizeSideColor(myColor, "w");
       boardFlipped = false;
@@ -8427,6 +8509,8 @@
         name: oppName,
         subtitle: `Online 1v1 • Room ${onlineRoomCode}`,
         elo: parseOpponentOnlineElo(oppElo),
+        onlineElo: parsedOppOnline,
+        botsElo: parsedOppBots,
         title: parseOpponentTitleCode(oppTitle)
       };
       game = new Chess();
@@ -8487,13 +8571,66 @@
       if (!game || gameMode !== "online") return;
       if (msg.t === "bank_req") {
         sendHostBankSync();
-      } else if (msg.t === "bank_sync" && msg.set) {
-        if (currentOpponent && (msg.elo !== undefined || msg.title !== undefined)) {
-          if (msg.elo !== undefined) currentOpponent.elo = parseOpponentOnlineElo(msg.elo);
-          if (msg.title !== undefined) currentOpponent.title = parseOpponentTitleCode(msg.title);
-          updatePlayerBars(false);
-        }
-        applySharedOnlineBank(msg.set, msg.setName || "Shared Study Set", msg.tc || null);
+      function getSelfEloBreakdown() {
+      if (currentAccount) {
+        normalizeAccountProfile(currentAccount);
+        const onlineElo = Number(currentAccount.onlineElo) || 400;
+        const botsElo = Number(currentAccount.botsElo) || 400;
+        return {
+          label: `${currentAccount.username} • Elo`,
+          onlineElo,
+          botsElo,
+          combinedElo: getCombinedElo(onlineElo, botsElo)
+        };
+      }
+      return {
+        label: "Guest • Elo",
+        onlineElo: 400,
+        botsElo: 400,
+        combinedElo: 400
+      };
+    }
+
+    function getOpponentEloBreakdown(opp, mode = "bots") {
+      const oppName = (opp && opp.name) ? opp.name : "Opponent";
+      if (mode === "online") {
+        const onlineElo = parseOpponentOnlineElo(opp && opp.onlineElo !== undefined ? opp.onlineElo : (opp && opp.elo));
+        const botsElo = parseOpponentOnlineElo(opp && opp.botsElo !== undefined ? opp.botsElo : (opp && opp.elo));
+        const combinedElo = (opp && Number.isFinite(Number(opp.elo)))
+          ? parseOpponentOnlineElo(opp.elo)
+          : getCombinedElo(onlineElo, botsElo);
+        return {
+          label: `${oppName} • Elo`,
+          onlineElo,
+          botsElo,
+          combinedElo,
+          combinedLabel: String(combinedElo)
+        };
+      }
+      const isBoss = Boolean(opp && (opp.isBoss || opp.name === "Temeskin"));
+      const baseElo = (opp && Number.isFinite(Number(opp.elo))) ? Math.round(Number(opp.elo)) : 400;
+      const onlineElo = (opp && Number.isFinite(Number(opp.onlineElo))) ? Math.round(Number(opp.onlineElo)) : baseElo;
+      const botsElo = (opp && Number.isFinite(Number(opp.botsElo))) ? Math.round(Number(opp.botsElo)) : baseElo;
+      const combinedElo = isBoss ? 1 : getCombinedElo(onlineElo, botsElo);
+      return {
+        label: `${oppName} • Elo`,
+        onlineElo,
+        botsElo,
+        combinedElo,
+        combinedLabel: isBoss ? "1" : String(combinedElo),
+        combinedDetail: isBoss ? "1 (3200)" : String(combinedElo)
+      };
+    }
+
+    function hideEloBreakdownPopover() {
+      eloPopoverPinnedKey = null;
+      eloPopoverHoverKey = null;
+      const pop = document.getElementById("elo-breakdown-popover");
+      if (pop) {
+        pop.classList.remove("pinned");
+        pop.style.display = "none";
+      }
+    }
       } else if (msg.t === "m" && msg.f && msg.to) {
         if (frozenSquare && msg.f === frozenSquare) return;
         const moverColor = game.turn();
@@ -9447,25 +9584,26 @@
     }
 
     function renderEloBreakdownPopover(anchorKey) {
-      if (!currentAccount) {
+      const entry = eloPopoverAnchors.get(anchorKey);
+      const anchorEl = entry && entry.el ? entry.el : entry;
+      const data = (entry && entry.data) || (anchorKey === "sidebar" ? getSelfEloBreakdown() : null);
+      if (!data || !anchorEl || !document.body.contains(anchorEl)) {
         hideEloBreakdownPopover();
         return;
       }
-      const anchorEl = eloPopoverAnchors.get(anchorKey);
-      if (!anchorEl || !document.body.contains(anchorEl)) {
-        hideEloBreakdownPopover();
-        return;
-      }
-      normalizeAccountProfile(currentAccount);
-      const onlineVal = Number(currentAccount.onlineElo) || 400;
-      const botsVal = Number(currentAccount.botsElo) || 400;
-      const combinedVal = getCombinedElo(currentAccount);
+      const onlineVal = Number.isFinite(Number(data.onlineElo)) ? Number(data.onlineElo) : 400;
+      const botsVal = Number.isFinite(Number(data.botsElo)) ? Number(data.botsElo) : 400;
+      const combinedVal = data.combinedDetail !== undefined
+        ? data.combinedDetail
+        : (Number.isFinite(Number(data.combinedElo)) ? Number(data.combinedElo) : getCombinedElo(onlineVal, botsVal));
+      const headerLabel = data.label || "Elo Breakdown";
       const isPinned = eloPopoverPinnedKey === anchorKey;
 
       const pop = getEloBreakdownPopoverEl();
+      pop.classList.toggle("pinned", isPinned);
       pop.innerHTML = `
         <div class="elo-pop-header">
-          <span>Elo Breakdown</span>
+          <span>${escapeHtml(headerLabel)}</span>
           ${isPinned ? `<span class="elo-pop-pin-tag">Pinned</span>` : ""}
         </div>
         <div class="elo-pop-row"><span>Online Elo</span><span class="elo-pop-val">${onlineVal}</span></div>
@@ -9486,22 +9624,24 @@
       pop.style.top = `${Math.round(top)}px`;
     }
 
-    function attachEloPopoverTrigger(pillEl, anchorKey) {
+    function attachEloPopoverTrigger(pillEl, anchorKey, breakdownData = null) {
       if (!pillEl) return;
       pillEl.dataset.eloPill = anchorKey;
-      eloPopoverAnchors.set(anchorKey, pillEl);
+      eloPopoverAnchors.set(anchorKey, { el: pillEl, data: breakdownData });
 
       if (pillEl.dataset.eloBound === "1") return;
       pillEl.dataset.eloBound = "1";
 
-      pillEl.addEventListener("pointerenter", () => {
-        if (!currentAccount) return;
+      const handleEnter = () => {
         const key = pillEl.dataset.eloPill;
         eloPopoverHoverKey = key;
         if (!eloPopoverPinnedKey) {
           renderEloBreakdownPopover(key);
         }
-      });
+      };
+
+      pillEl.addEventListener("pointerenter", handleEnter);
+      pillEl.addEventListener("mouseenter", handleEnter);
 
       pillEl.addEventListener("pointerleave", () => {
         const key = pillEl.dataset.eloPill;
@@ -9513,7 +9653,6 @@
       });
 
       pillEl.addEventListener("click", (e) => {
-        if (!currentAccount) return;
         e.preventDefault();
         e.stopPropagation();
         const key = pillEl.dataset.eloPill;
@@ -9627,7 +9766,7 @@
         if (eloEl) {
           eloEl.textContent = `★ ${combined} Elo`;
           eloEl.classList.add("elo-pill-interactive");
-          attachEloPopoverTrigger(eloEl, "sidebar");
+          attachEloPopoverTrigger(eloEl, "sidebar", getSelfEloBreakdown());
         }
       } else {
         hideEloBreakdownPopover();
@@ -9643,12 +9782,12 @@
         }
       }
 
-      if (typeof updatePlayerBars === "function" && game) {
+      if (typeof updatePlayerBars === "function") {
         updatePlayerBars(false);
       }
 
       const activeEloKey = eloPopoverPinnedKey || eloPopoverHoverKey;
-      if (activeEloKey && currentAccount) {
+      if (activeEloKey) {
         renderEloBreakdownPopover(activeEloKey);
       }
     }
@@ -9716,11 +9855,276 @@
       refreshAuthAvatarPreview();
     }
 
+    let pendingProfAvatarDataUrl = "";
+
     function refreshAuthAvatarPreview() {
       const typedName = document.getElementById("acc-username-input").value.trim();
       const monogram = typedName ? getInitials(typedName) : "?";
       const previewEl = document.getElementById("acc-auth-pfp-preview");
       if (accountAuthMode === "register" && pendingAuthAvatarDataUrl) {
+        renderAvatarNode(previewEl, pendingAuthAvatarDataUrl, monogram);
+      } else {
+        renderAvatarNode(previewEl, "", monogram);
+      }
+    }
+
+    function openAccountModal() {
+      if (currentAccount) {
+        normalizeAccountProfile(currentAccount);
+        document.getElementById("account-view-auth").style.display = "none";
+        document.getElementById("account-view-profile").style.display = "block";
+        pendingProfAvatarDataUrl = currentAccount.avatar || "";
+        renderAvatarNode(
+          document.getElementById("acc-prof-pfp-preview"),
+          pendingProfAvatarDataUrl,
+          getInitials(currentAccount.username)
+        );
+        document.getElementById("acc-prof-username-locked").textContent = currentAccount.username;
+        document.getElementById("acc-stat-combined").textContent = getCombinedElo(currentAccount);
+        document.getElementById("acc-stat-online").textContent = Number(currentAccount.onlineElo) || 400;
+        document.getElementById("acc-stat-bots").textContent = Number(currentAccount.botsElo) || 400;
+        document.getElementById("acc-prof-bio-input").value = currentAccount.bio || "";
+        document.getElementById("acc-prof-status").textContent = "";
+        renderAccountTitleSelector();
+      } else {
+        document.getElementById("account-view-profile").style.display = "none";
+        document.getElementById("account-view-auth").style.display = "block";
+        pendingAuthAvatarDataUrl = "";
+        document.getElementById("acc-username-input").value = "";
+        document.getElementById("acc-pin-input").value = "";
+        document.getElementById("acc-bio-input").value = "";
+        document.getElementById("acc-auth-error").textContent = "";
+        setAccountAuthTab("register");
+      }
+      accountModal.classList.add("active");
+    }
+
+    document.getElementById("profile-btn").addEventListener("click", openAccountModal);
+    document.getElementById("close-account-modal-btn").addEventListener("click", () => {
+      accountModal.classList.remove("active");
+    });
+    document.getElementById("close-account-profile-btn").addEventListener("click", () => {
+      accountModal.classList.remove("active");
+    });
+    accountModal.addEventListener("click", (e) => {
+      if (e.target === accountModal) accountModal.classList.remove("active");
+    });
+
+    document.getElementById("acc-tab-register").addEventListener("click", () => setAccountAuthTab("register"));
+    document.getElementById("acc-tab-login").addEventListener("click", () => setAccountAuthTab("login"));
+    document.getElementById("acc-username-input").addEventListener("input", refreshAuthAvatarPreview);
+    document.getElementById("acc-pin-input").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D+/g, "");
+    });
+
+    function wireAvatarDropzone(dropzoneId, fileInputId, onDataUrl, onError) {
+      const dz = document.getElementById(dropzoneId);
+      const fi = document.getElementById(fileInputId);
+      if (!dz || !fi) return;
+
+      const processFile = (file) => {
+        if (!file) return;
+        resizeImageFileToAvatarDataUrl(file)
+          .then((dataUrl) => onDataUrl(dataUrl))
+          .catch((err) => {
+            if (onError) onError(err && err.message ? err.message : "Could not process image.");
+          });
+      };
+
+      dz.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fi.click();
+      });
+      dz.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.add("dragover");
+      });
+      dz.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        dz.classList.add("dragover");
+      });
+      dz.addEventListener("dragleave", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.remove("dragover");
+      });
+      dz.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.remove("dragover");
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        processFile(file);
+      });
+      fi.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        processFile(file);
+        fi.value = "";
+      });
+    }
+
+    wireAvatarDropzone(
+      "acc-auth-dropzone",
+      "acc-auth-pfp-file",
+      (dataUrl) => {
+        pendingAuthAvatarDataUrl = dataUrl;
+        document.getElementById("acc-auth-error").textContent = "";
+        refreshAuthAvatarPreview();
+      },
+      (msg) => {
+        document.getElementById("acc-auth-error").textContent = msg;
+      }
+    );
+
+    wireAvatarDropzone(
+      "acc-prof-dropzone",
+      "acc-prof-pfp-file",
+      (dataUrl) => {
+        pendingProfAvatarDataUrl = dataUrl;
+        const statusEl = document.getElementById("acc-prof-status");
+        statusEl.style.color = "#38bdf8";
+        statusEl.textContent = "Avatar staged — click Save Profile Changes to apply.";
+        if (currentAccount) {
+          renderAvatarNode(
+            document.getElementById("acc-prof-pfp-preview"),
+            pendingProfAvatarDataUrl,
+            getInitials(currentAccount.username)
+          );
+        }
+      },
+      (msg) => {
+        const statusEl = document.getElementById("acc-prof-status");
+        statusEl.style.color = "#fda4af";
+        statusEl.textContent = msg;
+      }
+    );
+
+    document.getElementById("acc-remove-pfp-btn").addEventListener("click", () => {
+      pendingProfAvatarDataUrl = "";
+      if (currentAccount) {
+        renderAvatarNode(
+          document.getElementById("acc-prof-pfp-preview"),
+          "",
+          getInitials(currentAccount.username)
+        );
+      }
+      const statusEl = document.getElementById("acc-prof-status");
+      statusEl.style.color = "#38bdf8";
+      statusEl.textContent = "Monogram selected — click Save Profile Changes to apply.";
+    });
+
+    function submitAccountAuth() {
+      const errEl = document.getElementById("acc-auth-error");
+      const username = document.getElementById("acc-username-input").value.trim().slice(0, 16);
+      const pin = document.getElementById("acc-pin-input").value.trim();
+
+      if (!username) {
+        errEl.textContent = "Please enter a username.";
+        return;
+      }
+      if (!/^\d{4,12}$/.test(pin)) {
+        errEl.textContent = "Enter a numeric PIN between 4 and 12 digits.";
+        return;
+      }
+
+      const key = username.toLowerCase();
+      const { accounts } = loadAccountStore();
+
+      if (accountAuthMode === "register") {
+        if (accounts[key]) {
+          errEl.textContent = "That username already exists locally. Switch to Log In or pick another.";
+          return;
+        }
+        const bio = document.getElementById("acc-bio-input").value.trim().slice(0, 100);
+        const profile = normalizeAccountProfile({
+          username,
+          pin,
+          bio,
+          avatar: pendingAuthAvatarDataUrl || "",
+          onlineElo: 400,
+          botsElo: 400,
+          online: 400,
+          bots: 400,
+          unlockedTitles: [],
+          selectedTitle: null,
+          manualTitleChosen: false,
+          gmWins: 0,
+          superGmWins: 0
+        });
+        accounts[key] = profile;
+        saveAccountStore(accounts, key);
+        currentAccount = profile;
+        onlineUsername = profile.username;
+        errEl.textContent = "";
+        updateAccountUI();
+        accountModal.classList.remove("active");
+      } else {
+        const existing = accounts[key];
+        if (!existing) {
+          errEl.textContent = "No local account found with that username.";
+          return;
+        }
+        if (String(existing.pin || "") !== pin) {
+          errEl.textContent = "Incorrect PIN for this account.";
+          return;
+        }
+        currentAccount = normalizeAccountProfile(existing);
+        accounts[key] = currentAccount;
+        saveAccountStore(accounts, key);
+        onlineUsername = currentAccount.username;
+        errEl.textContent = "";
+        updateAccountUI();
+        accountModal.classList.remove("active");
+      }
+    }
+
+    document.getElementById("acc-auth-submit-btn").addEventListener("click", submitAccountAuth);
+    document.getElementById("acc-username-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitAccountAuth();
+      }
+    });
+    document.getElementById("acc-pin-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitAccountAuth();
+      }
+    });
+
+    document.getElementById("acc-save-profile-btn").addEventListener("click", () => {
+      if (!currentAccount) return;
+      currentAccount.bio = document.getElementById("acc-prof-bio-input").value.trim().slice(0, 100);
+      currentAccount.avatar = pendingProfAvatarDataUrl || "";
+      const key = currentAccount.username.trim().toLowerCase();
+      const { accounts } = loadAccountStore();
+      accounts[key] = currentAccount;
+      saveAccountStore(accounts, key);
+      updateAccountUI();
+      const statusEl = document.getElementById("acc-prof-status");
+      statusEl.style.color = "#4ade80";
+      statusEl.textContent = "Profile changes saved!";
+    });
+
+    document.getElementById("acc-logout-btn").addEventListener("click", () => {
+      const { accounts } = loadAccountStore();
+      saveAccountStore(accounts, "");
+      currentAccount = null;
+      updateAccountUI();
+      openAccountModal();
+    });
+
+    // --- Initial Boot ---
+    loadSettings();
+    restoreAccountSession();
+    initQuestionBank();
+    renderBoard();
+    updatePlayerBars(false);
+  </script>
+</body>
+</html>Url) {
         renderAvatarNode(previewEl, pendingAuthAvatarDataUrl, monogram);
       } else if (accountAuthMode === "login" && typedName) {
         const { accounts } = loadAccountStore();
