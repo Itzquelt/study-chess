@@ -214,9 +214,138 @@
     .sidebar-bottom {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 6px;
       padding-top: 12px;
       border-top: 1px solid #18213d;
+    }
+
+    .profile-corner-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #222f54;
+      border-radius: 10px;
+      background: #101830;
+      color: #f1f5f9;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .profile-corner-btn:hover {
+      background: #162142;
+      border-color: var(--accent-cyan);
+    }
+    .profile-av-slot {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #4f46e5, #0284c7);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      display: grid;
+      place-items: center;
+      font-size: 12.5px;
+      font-weight: 900;
+      color: #ffffff;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .profile-av-slot img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .profile-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+    }
+    .profile-name {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.2;
+    }
+    .profile-elo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 2px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #7dd3fc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .account-pfp-preview {
+      width: 76px;
+      height: 76px;
+      border-radius: 16px;
+      margin: 0 auto 12px;
+      background: linear-gradient(135deg, #4f46e5, #0284c7);
+      border: 2px solid var(--accent-cyan);
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+      font-weight: 900;
+      color: #ffffff;
+      overflow: hidden;
+      box-shadow: 0 10px 24px rgba(2, 6, 23, 0.65);
+    }
+    .account-pfp-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .locked-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 10px 0 14px;
+    }
+    .locked-stat-card {
+      background: #0b1021;
+      border: 1px solid #222f54;
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .locked-stat-label {
+      font-size: 10.5px;
+      font-weight: 800;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .locked-stat-val {
+      font-size: 16px;
+      font-weight: 900;
+      color: #38bdf8;
+      margin-top: 2px;
+    }
+    .locked-field-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0b1021;
+      border: 1px solid #222f54;
+      border-radius: 10px;
+      padding: 10px 13px;
+      margin-bottom: 10px;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #ffffff;
     }
 
     .settings-corner-btn {
@@ -243,8 +372,19 @@
 
     /* Collapsed Sidebar Icon-Only Rules */
     .sidebar.collapsed .brand-wordmark,
-    .sidebar.collapsed .nav-label {
+    .sidebar.collapsed .nav-label,
+    .sidebar.collapsed .profile-meta {
       display: none;
+    }
+    .sidebar.collapsed .profile-corner-btn {
+      justify-content: center;
+      padding: 6px 0;
+      gap: 0;
+      background: transparent;
+      border-color: transparent;
+    }
+    .sidebar.collapsed .profile-corner-btn:hover {
+      background: #141d38;
     }
     .sidebar.collapsed .brand-btn,
     .sidebar.collapsed .nav-item,
@@ -506,10 +646,16 @@
         gap: 7px;
       }
       .sidebar-bottom {
+        flex-direction: row;
+        align-items: center;
         margin-top: 0;
         margin-left: auto;
         padding-top: 0;
         border-top: none;
+      }
+      .profile-corner-btn {
+        padding: 6px 9px;
+        width: auto;
       }
       .settings-corner-btn {
         padding: 8px 10px;
@@ -1981,8 +2127,16 @@
         </nav>
       </div>
 
-      <!-- Bottom-Left Corner: Settings -->
+      <!-- Bottom-Left Corner: Profile & Settings -->
       <div class="sidebar-bottom">
+        <button type="button" class="profile-corner-btn" id="profile-btn" title="Profile & Account">
+          <span class="profile-av-slot" id="sidebar-profile-av">👤</span>
+          <span class="profile-meta">
+            <span class="profile-name" id="sidebar-profile-name">Sign In / Create Profile</span>
+            <span class="profile-elo-badge" id="sidebar-profile-elo">Local Profile</span>
+          </span>
+        </button>
+
         <button type="button" class="settings-corner-btn" id="settings-btn" title="Settings">
           <span class="ico-slot">
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2714,6 +2868,97 @@
 
       <div class="inline-error" id="sp-set-error"></div>
       <button type="button" class="action-btn outline" id="close-sp-set-btn" style="margin-top: 6px;">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Player Account & Profile Modal -->
+  <div class="modal-backdrop" id="account-modal">
+    <div class="modal-card" style="width: 440px;">
+      <!-- Logged-Out: Create Account / Log In -->
+      <div id="account-view-auth">
+        <h2>Player Profile</h2>
+        <p id="acc-auth-subtitle">Create a local profile to save your Elo, bio, and avatar.</p>
+
+        <div class="explorer-tabs" style="margin-bottom: 14px;">
+          <button type="button" class="explorer-tab-btn active" id="acc-tab-register">Create Account</button>
+          <button type="button" class="explorer-tab-btn" id="acc-tab-login">Log In</button>
+        </div>
+
+        <div class="account-pfp-preview" id="acc-auth-pfp-preview">?</div>
+
+        <label class="field-label" for="acc-username-input">Username (max 16 chars)</label>
+        <input type="text" id="acc-username-input" class="text-input" maxlength="16" placeholder="e.g. StarKnight" autocomplete="off" style="margin-bottom: 10px;">
+
+        <label class="field-label" for="acc-pin-input">Numeric PIN / Password (digits only)</label>
+        <input type="password" id="acc-pin-input" class="text-input" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Digits only (4+ digits)" autocomplete="off" style="margin-bottom: 10px;">
+
+        <div id="acc-register-extras">
+          <label class="field-label" for="acc-bio-input">Bio (optional, max 100 chars)</label>
+          <input type="text" id="acc-bio-input" class="text-input" maxlength="100" placeholder="Tell opponents about your playstyle..." autocomplete="off" style="margin-bottom: 12px;">
+
+          <label class="field-label">Profile Picture (optional)</label>
+          <div class="csv-dropzone" id="acc-auth-dropzone" style="margin-bottom: 6px;">
+            <div style="font-weight: 700; font-size: 13.5px;">Drop profile image here</div>
+            <div style="font-size: 12px; color: #94a3b8; margin-top: 3px;">or click to browse (auto-resized to 96×96)</div>
+            <input type="file" id="acc-auth-pfp-file" accept="image/*" style="display: none;">
+          </div>
+        </div>
+
+        <div class="inline-error" id="acc-auth-error"></div>
+
+        <button type="button" class="btn-3d" id="acc-auth-submit-btn" style="width: 100%; margin-top: 4px;">Create Profile</button>
+        <button type="button" class="action-btn outline" id="close-account-modal-btn" style="margin-top: 8px;">Cancel</button>
+      </div>
+
+      <!-- Logged-In: Profile Overview & Customization -->
+      <div id="account-view-profile" style="display: none;">
+        <h2>Your Profile</h2>
+        <p style="margin-bottom: 12px;">Customize your avatar and bio. Username and ratings are locked.</p>
+
+        <div class="account-pfp-preview" id="acc-prof-pfp-preview">?</div>
+
+        <div class="locked-field-pill">
+          <span id="acc-prof-username-locked">Player</span>
+          <span style="font-size: 11px; color: #94a3b8; font-weight: 700;">🔒 Username Locked</span>
+        </div>
+
+        <div class="locked-stats-grid">
+          <div class="locked-stat-card">
+            <div class="locked-stat-label">Combined Elo</div>
+            <div class="locked-stat-val" id="acc-stat-combined">400</div>
+          </div>
+          <div class="locked-stat-card">
+            <div class="locked-stat-label">Online Elo</div>
+            <div class="locked-stat-val" id="acc-stat-online">400</div>
+          </div>
+          <div class="locked-stat-card">
+            <div class="locked-stat-label">Bots Elo</div>
+            <div class="locked-stat-val" id="acc-stat-bots">400</div>
+          </div>
+        </div>
+
+        <label class="field-label" for="acc-prof-bio-input">Bio (max 100 chars)</label>
+        <input type="text" id="acc-prof-bio-input" class="text-input" maxlength="100" placeholder="Add a short bio..." autocomplete="off" style="margin-bottom: 12px;">
+
+        <label class="field-label">Update Profile Picture</label>
+        <div class="csv-dropzone" id="acc-prof-dropzone" style="margin-bottom: 8px;">
+          <div style="font-weight: 700; font-size: 13.5px;">Drop new image here</div>
+          <div style="font-size: 12px; color: #94a3b8; margin-top: 3px;">or click to browse (96×96 JPEG)</div>
+          <input type="file" id="acc-prof-pfp-file" accept="image/*" style="display: none;">
+        </div>
+
+        <button type="button" class="action-btn outline" id="acc-remove-pfp-btn" style="margin-top: 0; font-size: 12.5px; padding: 8px 12px;">
+          Use First-Letter Monogram Instead
+        </button>
+
+        <div class="inline-error" id="acc-prof-status" style="color: #4ade80;"></div>
+
+        <button type="button" class="btn-3d emerald" id="acc-save-profile-btn" style="width: 100%; margin-top: 4px;">Save Profile Changes</button>
+        <button type="button" class="action-btn outline" id="acc-logout-btn" style="margin-top: 8px; color: #fda4af; border-color: rgba(244, 63, 94, 0.4);">
+          Log Out / Switch Account
+        </button>
+        <button type="button" class="action-btn outline" id="close-account-profile-btn" style="margin-top: 6px;">Close</button>
+      </div>
     </div>
   </div>
 
@@ -4013,13 +4258,16 @@
         }
         if (gameMode === "online") {
           if (c === playerColor) {
+            const acc = typeof currentAccount !== "undefined" ? currentAccount : null;
+            const displayName = onlineUsername || (acc ? acc.username : "You");
             return {
-              name: onlineUsername || "You",
-              title: `Online 1v1 • Room ${onlineRoomCode}`,
-              pill: "You",
+              name: displayName,
+              title: (acc && acc.bio) ? acc.bio : `Online 1v1 • Room ${onlineRoomCode}`,
+              pill: acc ? `${getCombinedElo(acc)} Elo` : "You",
               tierKey: "",
-              avatarSrc: null,
-              emoji: "👤"
+              avatarSrc: acc && acc.avatar ? acc.avatar : null,
+              emoji: acc ? getInitials(acc.username) : "👤",
+              isMonogram: !!(acc && !acc.avatar)
             };
           }
           return {
@@ -4032,13 +4280,15 @@
           };
         }
         if (c === playerColor) {
+          const acc = typeof currentAccount !== "undefined" ? currentAccount : null;
           return {
-            name: "You",
-            title: "Student Challenger",
-            pill: "",
+            name: acc ? acc.username : "You",
+            title: (acc && acc.bio) ? acc.bio : "Student Challenger",
+            pill: acc ? `${getCombinedElo(acc)} Elo` : "",
             tierKey: "",
-            avatarSrc: null,
-            emoji: "👤"
+            avatarSrc: acc && acc.avatar ? acc.avatar : null,
+            emoji: acc ? getInitials(acc.username) : "👤",
+            isMonogram: !!(acc && !acc.avatar)
           };
         }
         const tierLabel = (TIERS[activeTierKey] && TIERS[activeTierKey].label) || "AI";
@@ -4076,6 +4326,13 @@
           av.appendChild(img);
         } else {
           av.textContent = info.emoji;
+          if (info.isMonogram) {
+            av.style.background = "linear-gradient(135deg, #4f46e5, #0284c7)";
+            av.style.color = "#ffffff";
+            av.style.borderColor = "rgba(56, 189, 248, 0.55)";
+            av.style.fontSize = "15px";
+            av.style.fontWeight = "900";
+          }
         }
 
         const meta = document.createElement("div");
@@ -7339,7 +7596,8 @@
     }
 
     function openOnlineModal() {
-      const savedUser = localStorage.getItem(USERNAME_KEY) || "";
+      const acc = typeof currentAccount !== "undefined" ? currentAccount : null;
+      const savedUser = (acc && acc.username) || localStorage.getItem(USERNAME_KEY) || "";
       document.getElementById("online-username").value = savedUser;
       document.getElementById("online-lobby-error").textContent = "";
       document.getElementById("online-create-error").textContent = "";
@@ -8309,8 +8567,375 @@
       });
     };
 
+    // =========================================================================
+    // 10. ACCOUNTS, LOCAL PERSISTENCE, 96x96 CANVAS PFP & SIDEBAR PROFILE CARD
+    // =========================================================================
+    const ACCOUNTS_STORAGE_KEY = "stellarr_accounts_v1";
+    const SESSION_STORAGE_KEY = "stellarr_session_v1";
+
+    let currentAccount = null;
+    let accountAuthMode = "register"; // "register" | "login"
+    let pendingAuthAvatarDataUrl = "";
+
+    function loadAccountStore() {
+      let accounts = {};
+      let session = "";
+      try {
+        const rawAccounts = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+        if (rawAccounts) {
+          const parsed = JSON.parse(rawAccounts);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            accounts = parsed;
+          }
+        }
+        session = (localStorage.getItem(SESSION_STORAGE_KEY) || "").trim().toLowerCase();
+      } catch (e) {}
+      return { accounts, session };
+    }
+
+    function saveAccountStore(accounts, session = "") {
+      try {
+        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts || {}));
+        if (session) {
+          localStorage.setItem(SESSION_STORAGE_KEY, String(session).trim().toLowerCase());
+        } else {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        }
+      } catch (e) {}
+    }
+
+    function getCombinedElo(acc) {
+      if (!acc) return 400;
+      const online = Number.isFinite(Number(acc.online)) ? Number(acc.online) : 400;
+      const bots = Number.isFinite(Number(acc.bots)) ? Number(acc.bots) : 400;
+      return Math.round(online * 0.6 + bots * 0.4);
+    }
+
+    function renderAvatarNode(containerEl, avatarDataUrl, fallbackText) {
+      if (!containerEl) return;
+      containerEl.innerHTML = "";
+      if (avatarDataUrl) {
+        const img = document.createElement("img");
+        img.src = avatarDataUrl;
+        img.alt = fallbackText || "Avatar";
+        img.onerror = () => {
+          containerEl.textContent = fallbackText || "?";
+        };
+        containerEl.appendChild(img);
+      } else {
+        containerEl.textContent = fallbackText || "?";
+      }
+    }
+
+    function updateAccountUI() {
+      const avEl = document.getElementById("sidebar-profile-av");
+      const nameEl = document.getElementById("sidebar-profile-name");
+      const eloEl = document.getElementById("sidebar-profile-elo");
+
+      if (currentAccount) {
+        const monogram = getInitials(currentAccount.username);
+        const combined = getCombinedElo(currentAccount);
+        renderAvatarNode(avEl, currentAccount.avatar || "", monogram);
+        if (nameEl) nameEl.textContent = currentAccount.username;
+        if (eloEl) eloEl.textContent = `★ ${combined} Elo`;
+      } else {
+        renderAvatarNode(avEl, "", "👤");
+        if (nameEl) nameEl.textContent = "Sign In / Create Profile";
+        if (eloEl) eloEl.textContent = "Save Elo & Avatar";
+      }
+
+      if (typeof updatePlayerBars === "function" && game) {
+        updatePlayerBars(false);
+      }
+    }
+
+    function restoreAccountSession() {
+      const { accounts, session } = loadAccountStore();
+      if (session && accounts[session]) {
+        currentAccount = accounts[session];
+        onlineUsername = currentAccount.username;
+      } else {
+        currentAccount = null;
+      }
+      updateAccountUI();
+    }
+
+    function resizeImageFileToAvatarDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        if (!file || !file.type || !file.type.startsWith("image/")) {
+          reject(new Error("Please drop or select a valid image file."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const size = 96;
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("Canvas context unavailable."));
+              return;
+            }
+            const minSide = Math.min(img.width, img.height);
+            const sx = Math.floor((img.width - minSide) / 2);
+            const sy = Math.floor((img.height - minSide) / 2);
+            ctx.fillStyle = "#0d1326";
+            ctx.fillRect(0, 0, size, size);
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            resolve(canvas.toDataURL("image/jpeg", 0.72));
+          };
+          img.onerror = () => reject(new Error("Could not decode image file."));
+          img.src = String(reader.result || "");
+        };
+        reader.onerror = () => reject(new Error("Failed to read image file."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    const accountModal = document.getElementById("account-modal");
+
+    function setAccountAuthTab(mode) {
+      accountAuthMode = mode === "login" ? "login" : "register";
+      document.getElementById("acc-tab-register").classList.toggle("active", accountAuthMode === "register");
+      document.getElementById("acc-tab-login").classList.toggle("active", accountAuthMode === "login");
+      document.getElementById("acc-register-extras").style.display = accountAuthMode === "register" ? "block" : "none";
+      document.getElementById("acc-auth-submit-btn").textContent =
+        accountAuthMode === "register" ? "Create Profile" : "Log In";
+      document.getElementById("acc-auth-subtitle").textContent =
+        accountAuthMode === "register"
+          ? "Create a local profile to save your Elo, bio, and avatar."
+          : "Enter your username and numeric PIN to restore your profile.";
+      document.getElementById("acc-auth-error").textContent = "";
+      refreshAuthAvatarPreview();
+    }
+
+    function refreshAuthAvatarPreview() {
+      const typedName = document.getElementById("acc-username-input").value.trim();
+      const monogram = typedName ? getInitials(typedName) : "?";
+      const previewEl = document.getElementById("acc-auth-pfp-preview");
+      if (accountAuthMode === "register" && pendingAuthAvatarDataUrl) {
+        renderAvatarNode(previewEl, pendingAuthAvatarDataUrl, monogram);
+      } else if (accountAuthMode === "login" && typedName) {
+        const { accounts } = loadAccountStore();
+        const found = accounts[typedName.toLowerCase()];
+        renderAvatarNode(previewEl, (found && found.avatar) || "", monogram);
+      } else {
+        renderAvatarNode(previewEl, "", monogram);
+      }
+    }
+
+    function openAccountModal() {
+      document.getElementById("acc-auth-error").textContent = "";
+      document.getElementById("acc-prof-status").textContent = "";
+
+      if (currentAccount) {
+        document.getElementById("account-view-auth").style.display = "none";
+        document.getElementById("account-view-profile").style.display = "block";
+
+        const monogram = getInitials(currentAccount.username);
+        renderAvatarNode(document.getElementById("acc-prof-pfp-preview"), currentAccount.avatar || "", monogram);
+        document.getElementById("acc-prof-username-locked").textContent = currentAccount.username;
+        document.getElementById("acc-stat-combined").textContent = getCombinedElo(currentAccount);
+        document.getElementById("acc-stat-online").textContent = Number(currentAccount.online) || 400;
+        document.getElementById("acc-stat-bots").textContent = Number(currentAccount.bots) || 400;
+        document.getElementById("acc-prof-bio-input").value = currentAccount.bio || "";
+      } else {
+        document.getElementById("account-view-profile").style.display = "none";
+        document.getElementById("account-view-auth").style.display = "block";
+        pendingAuthAvatarDataUrl = "";
+        document.getElementById("acc-username-input").value = "";
+        document.getElementById("acc-pin-input").value = "";
+        document.getElementById("acc-bio-input").value = "";
+        setAccountAuthTab("register");
+      }
+
+      accountModal.classList.add("active");
+    }
+
+    document.getElementById("profile-btn").addEventListener("click", openAccountModal);
+    document.getElementById("close-account-modal-btn").addEventListener("click", () => accountModal.classList.remove("active"));
+    document.getElementById("close-account-profile-btn").addEventListener("click", () => accountModal.classList.remove("active"));
+    accountModal.addEventListener("click", (e) => {
+      if (e.target === accountModal) accountModal.classList.remove("active");
+    });
+
+    document.getElementById("acc-tab-register").addEventListener("click", () => setAccountAuthTab("register"));
+    document.getElementById("acc-tab-login").addEventListener("click", () => setAccountAuthTab("login"));
+
+    document.getElementById("acc-username-input").addEventListener("input", refreshAuthAvatarPreview);
+    document.getElementById("acc-pin-input").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D+/g, "");
+    });
+
+    document.getElementById("acc-auth-submit-btn").addEventListener("click", () => {
+      const errEl = document.getElementById("acc-auth-error");
+      const rawUser = document.getElementById("acc-username-input").value.trim().slice(0, 16);
+      const rawPin = document.getElementById("acc-pin-input").value.trim();
+
+      if (!rawUser) {
+        errEl.textContent = "Please enter a username (1–16 characters).";
+        return;
+      }
+      if (!/^\d{4,}$/.test(rawPin)) {
+        errEl.textContent = "PIN must be digits only (at least 4 digits).";
+        return;
+      }
+
+      const key = rawUser.toLowerCase();
+      const { accounts } = loadAccountStore();
+
+      if (accountAuthMode === "register") {
+        if (accounts[key]) {
+          errEl.textContent = "That username already exists. Switch to Log In or choose another.";
+          return;
+        }
+        const rawBio = document.getElementById("acc-bio-input").value.trim().slice(0, 100);
+        const newAccount = {
+          username: rawUser,
+          pin: rawPin,
+          bio: rawBio,
+          avatar: pendingAuthAvatarDataUrl || "",
+          bots: 400,
+          online: 400,
+          createdAt: Date.now()
+        };
+        accounts[key] = newAccount;
+        saveAccountStore(accounts, key);
+        currentAccount = newAccount;
+        onlineUsername = newAccount.username;
+        try { localStorage.setItem(USERNAME_KEY, newAccount.username); } catch (e) {}
+        updateAccountUI();
+        accountModal.classList.remove("active");
+      } else {
+        const existing = accounts[key];
+        if (!existing) {
+          errEl.textContent = "No account found with that username.";
+          return;
+        }
+        if (existing.pin !== rawPin) {
+          errEl.textContent = "Incorrect numeric PIN.";
+          return;
+        }
+        saveAccountStore(accounts, key);
+        currentAccount = existing;
+        onlineUsername = existing.username;
+        try { localStorage.setItem(USERNAME_KEY, existing.username); } catch (e) {}
+        updateAccountUI();
+        accountModal.classList.remove("active");
+      }
+    });
+
+    function wireAvatarDropzone(zoneId, inputId, onImageFile) {
+      const zone = document.getElementById(zoneId);
+      const input = document.getElementById(inputId);
+      if (!zone || !input) return;
+
+      zone.addEventListener("click", (e) => {
+        e.stopPropagation();
+        input.click();
+      });
+      zone.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.add("dragover");
+      });
+      zone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        zone.classList.add("dragover");
+      });
+      zone.addEventListener("dragleave", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.remove("dragover");
+      });
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.remove("dragover");
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) onImageFile(file);
+      });
+      input.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) onImageFile(file);
+        input.value = "";
+      });
+    }
+
+    wireAvatarDropzone("acc-auth-dropzone", "acc-auth-pfp-file", async (file) => {
+      const errEl = document.getElementById("acc-auth-error");
+      try {
+        pendingAuthAvatarDataUrl = await resizeImageFileToAvatarDataUrl(file);
+        errEl.textContent = "";
+        refreshAuthAvatarPreview();
+      } catch (err) {
+        errEl.textContent = err.message || "Could not process image.";
+      }
+    });
+
+    wireAvatarDropzone("acc-prof-dropzone", "acc-prof-pfp-file", async (file) => {
+      if (!currentAccount) return;
+      const statusEl = document.getElementById("acc-prof-status");
+      try {
+        const dataUrl = await resizeImageFileToAvatarDataUrl(file);
+        const key = currentAccount.username.toLowerCase();
+        const { accounts } = loadAccountStore();
+        currentAccount.avatar = dataUrl;
+        accounts[key] = currentAccount;
+        saveAccountStore(accounts, key);
+        renderAvatarNode(document.getElementById("acc-prof-pfp-preview"), dataUrl, getInitials(currentAccount.username));
+        statusEl.style.color = "#4ade80";
+        statusEl.textContent = "Profile picture updated (96×96)!";
+        updateAccountUI();
+      } catch (err) {
+        statusEl.style.color = "#fda4af";
+        statusEl.textContent = err.message || "Could not process image.";
+      }
+    });
+
+    document.getElementById("acc-remove-pfp-btn").addEventListener("click", () => {
+      if (!currentAccount) return;
+      const key = currentAccount.username.toLowerCase();
+      const { accounts } = loadAccountStore();
+      currentAccount.avatar = "";
+      accounts[key] = currentAccount;
+      saveAccountStore(accounts, key);
+      renderAvatarNode(document.getElementById("acc-prof-pfp-preview"), "", getInitials(currentAccount.username));
+      const statusEl = document.getElementById("acc-prof-status");
+      statusEl.style.color = "#7dd3fc";
+      statusEl.textContent = "Reverted to first-letter monogram.";
+      updateAccountUI();
+    });
+
+    document.getElementById("acc-save-profile-btn").addEventListener("click", () => {
+      if (!currentAccount) return;
+      const key = currentAccount.username.toLowerCase();
+      const { accounts } = loadAccountStore();
+      currentAccount.bio = document.getElementById("acc-prof-bio-input").value.trim().slice(0, 100);
+      accounts[key] = currentAccount;
+      saveAccountStore(accounts, key);
+      const statusEl = document.getElementById("acc-prof-status");
+      statusEl.style.color = "#4ade80";
+      statusEl.textContent = "Profile saved!";
+      updateAccountUI();
+    });
+
+    document.getElementById("acc-logout-btn").addEventListener("click", () => {
+      const { accounts } = loadAccountStore();
+      saveAccountStore(accounts, "");
+      currentAccount = null;
+      updateAccountUI();
+      openAccountModal();
+    });
+
     // Boot Application
     loadSettings();
+    restoreAccountSession();
     initQuestionBank();
   </script>
 </body>
