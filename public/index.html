@@ -6800,7 +6800,9 @@
             const oppElo = parseOpponentOnlineElo(rawOppOnline);
             delta = calculateArcadeEloDelta(oldOnline, oppElo, resultType, "online");
             currentAccount.onlineElo = Math.max(100, oldOnline + delta);
+            currentAccount.online = currentAccount.onlineElo;
             syncOneWayEloFloor(currentAccount);
+            if (typeof commitLiveAccountElo === "function") commitLiveAccountElo();
             modeEloLabel = `Online Elo: ${currentAccount.onlineElo}`;
           } else {
             const oldBots = Number(currentAccount.botsElo) || 400;
@@ -8228,6 +8230,8 @@
 
     function getLocalOnlinePayloadMeta() {
       if (currentAccount) {
+        currentAccount.online = Number.isFinite(Number(currentAccount.onlineElo)) ? Number(currentAccount.onlineElo) : (Number(currentAccount.online) || 400);
+        currentAccount.bots = Number.isFinite(Number(currentAccount.botsElo)) ? Number(currentAccount.botsElo) : (Number(currentAccount.bots) || 400);
         normalizeAccountProfile(currentAccount);
         const onlineElo = Number.isFinite(Number(currentAccount.onlineElo)) ? Number(currentAccount.onlineElo) : 400;
         const botsElo = Number.isFinite(Number(currentAccount.botsElo)) ? Number(currentAccount.botsElo) : 400;
@@ -8500,6 +8504,11 @@
       showGameView();
       setActiveNav("nav-online-btn");
 
+      if (currentAccount) {
+        currentAccount.online = Number(currentAccount.onlineElo) || Number(currentAccount.online) || 400;
+        currentAccount.bots = Number(currentAccount.botsElo) || Number(currentAccount.bots) || 400;
+        normalizeAccountProfile(currentAccount);
+      }
       const parsedOppOnline = parseOpponentOnlineElo(oppOnlineElo !== undefined ? oppOnlineElo : oppElo);
       const parsedOppBots = parseOpponentOnlineElo(oppBotsElo !== undefined ? oppBotsElo : oppElo);
       gameMode = "online";
@@ -8513,6 +8522,7 @@
         botsElo: parsedOppBots,
         title: parseOpponentTitleCode(oppTitle)
       };
+      if (typeof updateAccountUI === "function") updateAccountUI();
       game = new Chess();
       gameStarted = true;
       canMove = false;
@@ -8571,8 +8581,48 @@
       if (!game || gameMode !== "online") return;
       if (msg.t === "bank_req") {
         sendHostBankSync();
-      function getSelfEloBreakdown() {
+      function commitLiveAccountElo() {
+      if (!currentAccount) return;
+      const liveOnline = Number.isFinite(Number(currentAccount.onlineElo))
+        ? Number(currentAccount.onlineElo)
+        : (Number(currentAccount.online) || 400);
+      const liveBots = Number.isFinite(Number(currentAccount.botsElo))
+        ? Number(currentAccount.botsElo)
+        : (Number(currentAccount.bots) || 400);
+      currentAccount.onlineElo = liveOnline;
+      currentAccount.botsElo = liveBots;
+      currentAccount.online = liveOnline;
+      currentAccount.bots = liveBots;
+      if (typeof syncOneWayEloFloor === "function") {
+        syncOneWayEloFloor(currentAccount);
+      }
+      currentAccount.online = Number(currentAccount.onlineElo) || liveOnline;
+      currentAccount.bots = Number(currentAccount.botsElo) || liveBots;
+      normalizeAccountProfile(currentAccount);
+      if (typeof loadAccountStore === "function" && typeof saveAccountStore === "function" && currentAccount.username) {
+        const key = currentAccount.username.trim().toLowerCase();
+        const store = loadAccountStore();
+        if (store && store.accounts) {
+          store.accounts[key] = currentAccount;
+          saveAccountStore(store.accounts, key);
+        }
+      }
+      if (typeof updateAccountUI === "function") updateAccountUI();
+      if (typeof updatePlayerBars === "function") updatePlayerBars(false);
+    }
+
+    function getSelfEloBreakdown() {
       if (currentAccount) {
+        const liveOnline = Number.isFinite(Number(currentAccount.onlineElo))
+          ? Number(currentAccount.onlineElo)
+          : (Number(currentAccount.online) || 400);
+        const liveBots = Number.isFinite(Number(currentAccount.botsElo))
+          ? Number(currentAccount.botsElo)
+          : (Number(currentAccount.bots) || 400);
+        currentAccount.onlineElo = liveOnline;
+        currentAccount.botsElo = liveBots;
+        currentAccount.online = liveOnline;
+        currentAccount.bots = liveBots;
         normalizeAccountProfile(currentAccount);
         const onlineElo = Number(currentAccount.onlineElo) || 400;
         const botsElo = Number(currentAccount.botsElo) || 400;
@@ -10124,7 +10174,16 @@
     updatePlayerBars(false);
   </script>
 </body>
-</html>Url) {
+</html>if (gameMode === "online") {
+            const oldOnline = Number(currentAccount.onlineElo) || 400;
+            const rawOppOnline = currentOpponent && currentOpponent.onlineElo !== undefined
+              ? currentOpponent.onlineElo
+              : (currentOpponent && currentOpponent.elo);
+            const oppElo = parseOpponentOnlineElo(rawOppOnline);
+            delta = calculateArcadeEloDelta(oldOnline, oppElo, resultType, "online");
+            currentAccount.onlineElo = Math.max(100, oldOnline + delta);
+            syncOneWayEloFloor(currentAccount);
+            modeEloLabel = `Online Elo: ${currentAccount.onlineElo}`;Url) {
         renderAvatarNode(previewEl, pendingAuthAvatarDataUrl, monogram);
       } else if (accountAuthMode === "login" && typedName) {
         const { accounts } = loadAccountStore();
