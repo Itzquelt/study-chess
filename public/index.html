@@ -9130,6 +9130,88 @@
       showOnlineView("lobby");
     });
 
+    async function fetchOnlinePublicSets() {
+      if (Array.isArray(cachedStudySets) && cachedStudySets.length > 0) return cachedStudySets;
+
+      const bases = [...new Set([SETS_FOLDER.replace(/\/+$/, ""), "public/sets"])];
+      const loadedSets = [];
+      const seenUrls = new Set();
+
+      const resolveCsvUrl = (base, href) => {
+        const clean = String(href || "").trim();
+        if (!clean) return "";
+        if (/^https?:\/\//i.test(clean) || clean.startsWith("/")) return clean;
+        return `${base}/${clean.replace(/^\.?\//, "")}`;
+      };
+
+      for (const base of bases) {
+        const candidates = [];
+
+        for (const manifestName of ["index.json", "manifest.json", "sets.json"]) {
+          try {
+            const res = await fetch(`${base}/${manifestName}`, { cache: "no-store" });
+            if (res.ok) {
+              const data = await res.json();
+              const list = Array.isArray(data) ? data : (Array.isArray(data && data.files) ? data.files : (Array.isArray(data && data.sets) ? data.sets : []));
+              list.forEach((item) => {
+                if (typeof item === "string" && /\.csv$/i.test(item.split(/[?#]/)[0])) {
+                  candidates.push({ url: resolveCsvUrl(base, item), name: "" });
+                } else if (item && typeof item === "object") {
+                  const fileRef = item.file || item.url || item.path || item.filename || "";
+                  if (/\.csv$/i.test(fileRef.split(/[?#]/)[0])) {
+                    candidates.push({ url: resolveCsvUrl(base, fileRef), name: item.name || item.title || "" });
+                  }
+                }
+              });
+              if (candidates.length > 0) break;
+            }
+          } catch (e) {}
+        }
+
+        try {
+          const dirRes = await fetch(`${base}/`, { cache: "no-store" });
+          const ctype = (dirRes.headers.get("content-type") || "").toLowerCase();
+          if (dirRes.ok && ctype.includes("text/html")) {
+            const html = await dirRes.text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            doc.querySelectorAll("a[href]").forEach((a) => {
+              const href = a.getAttribute("href") || "";
+              const cleanPath = href.split(/[?#]/)[0];
+              if (/\.csv$/i.test(cleanPath)) {
+                candidates.push({ url: resolveCsvUrl(base, href), name: "" });
+              }
+            });
+          }
+        } catch (e) {}
+
+        for (const item of candidates) {
+          if (!item.url || seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          try {
+            const csvRes = await fetch(item.url, { cache: "no-store" });
+            if (!csvRes.ok) continue;
+            const raw = await csvRes.text();
+            if (/^\s*(<!doctype\s+html|<html)/i.test(raw)) continue;
+            const parsed = parseBankText(raw);
+            if (parsed.length > 0) {
+              const rawFile = decodeURIComponent(item.url.split(/[?#]/)[0].split("/").pop() || "Study Set");
+              const cleanName = item.name || rawFile.replace(/\.csv$/i, "").replace(/[_-]+/g, " ").trim();
+              loadedSets.push({
+                name: cleanName,
+                tag: `${parsed.length} Qs`,
+                raw
+              });
+            }
+          } catch (e) {}
+        }
+
+        if (loadedSets.length > 0) break;
+      }
+
+      if (loadedSets.length > 0) cachedStudySets = loadedSets;
+      return loadedSets;
+    }
+
     document.getElementById("online-goto-create-btn").addEventListener("click", () => {
       const name = document.getElementById("online-username").value.trim().slice(0, 16);
       const err = document.getElementById("online-lobby-error");
@@ -9143,17 +9225,23 @@
 
       const setsList = document.getElementById("online-sets-list");
       setsList.innerHTML = "";
-      const allSets = [
-        ...(hasCustomBank ? [{ name: `Current Bank: ${activeBankName}`, tag: `${questionBank.length} Qs`, raw: activeBankRaw }] : []),
-        ...BUILTIN_STUDY_SETS
-      ];
-      allSets.forEach((s) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "set-item-btn";
-        btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag)}</span>`;
-        btn.addEventListener("click", () => createOnlineRoom(s));
-        setsList.appendChild(btn);
+      document.getElementById("online-create-error").textContent = "";
+      setsList.innerHTML = `<div style="color:#94a3b8; font-size:13.5px; text-align:center; padding:16px;">Loading CSV study sets from public/sets...</div>`;
+
+      fetchOnlinePublicSets().then((publicSets) => {
+        setsList.innerHTML = "";
+        if (!publicSets.length) {
+          setsList.innerHTML = `<div style="color:#fda4af; font-size:13.5px; text-align:center; padding:16px;">No CSV study sets found in <code>public/sets</code>.</div>`;
+          return;
+        }
+        publicSets.forEach((s) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "set-item-btn";
+          btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag)}</span>`;
+          btn.addEventListener("click", () => createOnlineRoom(s));
+          setsList.appendChild(btn);
+        });
       });
       showOnlineView("create");
     });
