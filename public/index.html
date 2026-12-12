@@ -7329,6 +7329,8 @@
     // 7. ONLINE 1v1 MULTIPLAYER & "BIG TTT" EASTER EGG
     // =========================================================================
     const onlineModal = document.getElementById("online-modal");
+    let hostedRoomSet = null;
+    let bankSyncTimeout = null;
 
     function showOnlineSubView(viewId) {
       ["online-view-lobby", "online-view-create", "online-view-waiting", "online-view-join"].forEach((id) => {
@@ -7347,10 +7349,15 @@
     }
 
     function closeOnlineSocket(notify = true) {
+      if (bankSyncTimeout) {
+        clearTimeout(bankSyncTimeout);
+        bankSyncTimeout = null;
+      }
       if (onlinePingTimer) {
         clearInterval(onlinePingTimer);
         onlinePingTimer = null;
       }
+      hostedRoomSet = null;
       if (onlineSocket) {
         const sock = onlineSocket;
         onlineSocket = null;
@@ -7463,12 +7470,24 @@
       return fallback;
     }
 
+    function sendHostBankSync(sock = onlineSocket) {
+      if (!hostedRoomSet || !sock || sock.readyState !== WebSocket.OPEN) return;
+      sock.send(JSON.stringify({
+        t: "bank_sync",
+        set: hostedRoomSet.raw,
+        setName: hostedRoomSet.name,
+        setFile: hostedRoomSet.file,
+        tc: hostedRoomSet.tc
+      }));
+    }
+
     function bindOnlineSocketEvents(sock, { defaultColor, fallbackSet, fallbackSetFile, fallbackSetName, fallbackTc, errorElId }) {
       sock.onmessage = (ev) => {
         if (ev.data === "pong") return;
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.t === "start") {
+          sendHostBankSync(sock);
           const assignedColor = normalizeSideColor(msg.color, defaultColor);
           startOnlineMatch(
             assignedColor,
@@ -7492,6 +7511,10 @@
       };
 
       sock.onclose = () => {
+        if (bankSyncTimeout) {
+          clearTimeout(bankSyncTimeout);
+          bankSyncTimeout = null;
+        }
         if (onlinePingTimer) {
           clearInterval(onlinePingTimer);
           onlinePingTimer = null;
@@ -7512,6 +7535,12 @@
 
     function createOnlineRoom(setMeta) {
       closeOnlineSocket(false);
+      hostedRoomSet = {
+        raw: setMeta.raw,
+        name: setMeta.name,
+        file: setMeta.file,
+        tc: selectedTimeControlKey
+      };
       const code = Math.random().toString(36).substring(2, 7).toUpperCase();
       onlineRoomCode = code;
       document.getElementById("generated-room-code").textContent = code;
@@ -7586,39 +7615,58 @@
       });
     });
 
+    function applySharedOnlineBank(rawCsv, labelName, tcKey = null) {
+      if (bankSyncTimeout) {
+        clearTimeout(bankSyncTimeout);
+        bankSyncTimeout = null;
+      }
+      if (!loadBankFromText(rawCsv, false, labelName || "Shared Study Set", false)) {
+        return false;
+      }
+      document.getElementById("bank-input").value = rawCsv;
+      setBankLocked(true);
+
+      if (tcKey && activeTimeControl.key !== tcKey) {
+        initMatchClock(tcKey);
+        updatePlayerBars(false);
+      }
+
+      if (gameStarted && gameMode === "online" && game && !game.game_over()) {
+        if (game.turn() === playerColor && !canMove) {
+          askQuestion();
+        } else if (game.turn() !== playerColor) {
+          const oppName = currentOpponent ? currentOpponent.name : "Opponent";
+          setBadge(`Waiting for ${oppName}...`, true);
+        }
+      }
+      return true;
+    }
+
     async function startOnlineMatch(myColor, oppName, bankRaw, tcKey = "untimed", setLabel = "", setFile = "") {
       if (typeof Chess === "undefined") {
         alert("Chess engine is still loading, please try again in a moment.");
         return;
       }
       clearAllTimers();
-      const publicSets = await getAvailableStudySets(false);
 
-    const normLabel = String(setLabel || "").trim().toLowerCase();
-      const matchedSet = publicSets.find(
-        (s) => (setFile && s.file === setFile) || (normLabel && s.name.trim().toLowerCase() === normLabel)
-      );
-      const targetFile = (matchedSet && matchedSet.file) || setFile;
-      let syncedRaw = "";
+      let syncedRaw = (bankRaw && parseBankText(bankRaw).length) ? bankRaw : "";
+      let resolvedName = setLabel || setFile || "Shared Study Set";
+      if (!syncedRaw && (setFile || setLabel)) {
+        const publicSets = await getAvailableStudySets(false);
+        const normLabel = String(setLabel || "").trim().toLowerCase();
+        const matchedSet = publicSets.find(
+          (s) => (setFile && s.file === setFile) || (normLabel && s.name.trim().toLowerCase() === normLabel)
+        );
+        const targetFile = (matchedSet && matchedSet.file) || setFile;
+        resolvedName = (matchedSet && matchedSet.name) || resolvedName;
 
-      if (targetFile) {
-        try {
-          const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(targetFile)}`, { cache: "no-store" });
-          if (r.ok) syncedRaw = await r.text();
-        } catch (e) {}
+        if (targetFile) {
+          try {
+            const r = await fetch(`${SETS_FOLDER}/${encodeURIComponent(targetFile)}`, { cache: "no-store" });
+            if (r.ok) syncedRaw = await r.text();
+          } catch (e) {}
+        }
       }
-      if ((!syncedRaw.trim() || !parseBankText(syncedRaw).length) && bankRaw && parseBankText(bankRaw).length) {
-        syncedRaw = bankRaw;
-      }
-      const resolvedName = (matchedSet && matchedSet.name) || setLabel || targetFile || "Public Study Set";
-      if (!syncedRaw.trim() || !loadBankFromText(syncedRaw, false, resolvedName, false)) {
-        closeOnlineSocket(true);
-        document.getElementById("online-join-error").textContent = "Failed to sync study set from public/sets.";
-        document.getElementById("online-create-error").textContent = "Failed to sync study set from public/sets.";
-        return;
-      }
-
-      document.getElementById("bank-input").value = syncedRaw;
       onlineModal.classList.remove("active");
       showGameView();
       setActiveNav("nav-online-btn");
@@ -7660,18 +7708,34 @@
       updatePlayerBars(false);
       updateStatus();
 
-      // Symmetric turn gating: both players start with canMove = false; whoever holds the current turn is prompted immediately
-      if (!game.game_over() && game.turn() === playerColor) {
-        canMove = false;
-        askQuestion();
-      } else {
-        setBadge(`Waiting for ${oppName}...`, true);
+      if (syncedRaw && applySharedOnlineBank(syncedRaw, resolvedName, tcKey)) {
+        return;
       }
+
+      questionBank = [];
+      updateBankCount();
+      document.getElementById("bank-status").textContent = "Syncing shared question pool from host...";
+      setBadge("Syncing Study Set...", true);
+
+      if (onlineSocket && onlineSocket.readyState === WebSocket.OPEN) {
+        onlineSocket.send(JSON.stringify({ t: "bank_req" }));
+      }
+
+      bankSyncTimeout = setTimeout(() => {
+        if (!questionBank.length && gameStarted && gameMode === "online") {
+          document.getElementById("bank-status").textContent = "Could not sync host study set. Check Worker message relay.";
+          setBadge("Sync Failed", true);
+        }
+      }, 3000);
     }
 
     function handleOnlineSocketMessage(msg) {
       if (!game || gameMode !== "online") return;
-      if (msg.t === "m" && msg.f && msg.to) {
+      if (msg.t === "bank_req") {
+        sendHostBankSync();
+      } else if (msg.t === "bank_sync" && msg.set) {
+        applySharedOnlineBank(msg.set, msg.setName || "Shared Study Set", msg.tc || null);
+      } else if (msg.t === "m" && msg.f && msg.to) {
         if (frozenSquare && msg.f === frozenSquare) return;
         const moverColor = game.turn();
         const fenBefore = game.fen();
