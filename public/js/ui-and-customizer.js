@@ -140,7 +140,11 @@ function selectLocalPvp() {
   document.getElementById("difficulty-modal").classList.remove("active");
   document.getElementById("online-modal").classList.remove("active");
   document.getElementById("explorer-modal").classList.remove("active");
-  startPvpMatch();
+  openStudySetPicker({
+    title: "Choose CSV Question Bank",
+    subtitle: "Pick a CSV study set before starting Local 1v1:",
+    onSelect: () => startPvpMatch()
+  });
 }
 
 function getBoardOrientation() {
@@ -1509,7 +1513,7 @@ function handleSquareClick(sqName) {
 
 // --- Board Controls: New Game, Resign, Flip ---
 document.getElementById("reset-btn").addEventListener("click", () => {
-  if (gameMode === "pvp") startPvpMatch();
+  if (gameMode === "pvp") selectLocalPvp();
   else if (gameMode === "coach" && pendingCoachOpponent) openCoachOpeningPicker(pendingCoachOpponent);
   else if (gameMode === "explorer" && activeExplorerCourse) startExplorerCourse(activeExplorerCourse);
   else openPlayModal();

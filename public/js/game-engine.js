@@ -1403,13 +1403,22 @@ function resetWorkspacePanels() {
   updateEvalBar(0);
 }
 
-function startAiMatch(tierKey, opp) {
+function startAiMatch(tierKey, opp, skipBankPick = false) {
   if (selectingForCoach) {
     selectingForCoach = false;
     pendingCoachTierKey = tierKey;
     pendingCoachOpponent = opp;
     document.getElementById("difficulty-modal").classList.remove("active");
     openCoachOpeningPicker(opp);
+    return;
+  }
+  if (!skipBankPick) {
+    document.getElementById("difficulty-modal").classList.remove("active");
+    openStudySetPicker({
+      title: "Choose CSV Question Bank",
+      subtitle: `Pick a CSV study set before playing ${opp.name}:`,
+      onSelect: () => startAiMatch(tierKey, opp, true)
+    });
     return;
   }
   if (typeof Chess === "undefined") {
@@ -2260,8 +2269,7 @@ function startExplorerCourse(course) {
 
   resetWorkspacePanels();
   document.getElementById("quiz-panel").style.display = "none";
-  document.getElementById("bank-panel").style.display = "block";
-  setBankLocked(false);
+  document.getElementById("bank-panel").style.display = "none";
   document.getElementById("explorer-panel").style.display = "block";
   document.getElementById("flip-btn").style.display = "none";
   document.getElementById("resign-btn").style.display = "none";
@@ -2311,47 +2319,26 @@ function renderExplorerStep() {
   }
 
   const step = course.steps[explorerPlyIndex];
-
-  // Pick a non-repeating question from the uploaded CSV Question Bank
-  let activePrompt = step.prompt;
-  let activeCorrect = step.correct;
-  let activeOptions = step.options;
-
-  if (questionBank.length > 0) {
-    let idx;
-    if (questionBank.length === 1) {
-      idx = 0;
-    } else {
-      do {
-        idx = Math.floor(Math.random() * questionBank.length);
-      } while (idx === lastQuestionIndex);
-    }
-    lastQuestionIndex = idx;
-    const csvItem = questionBank[idx];
-    activePrompt = csvItem.q;
-    activeCorrect = csvItem.correct;
-    activeOptions = csvItem.options;
+  const moveObj = game.move(step.san);
+  if (moveObj) {
+    lastMoveSquares = [moveObj.from, moveObj.to];
+    drawnArrows = [{ from: moveObj.from, to: moveObj.to, fresh: true, fill: "#34d399", stroke: "#059669" }];
+    renderBoard();
+    playMoveSound(moveObj);
   }
 
-  explorerQuestionAnswered = false;
-  document.getElementById("status").textContent = "Answer the question to reveal the move";
-  document.getElementById("exp-question-box").style.display = "block";
-  document.getElementById("exp-explain-box").style.display = "none";
-  document.getElementById("exp-q-feedback").textContent = "";
-  document.getElementById("exp-q-text").textContent = activePrompt;
+  const moveNum = Math.floor(explorerPlyIndex / 2) + 1;
+  const prefix = step.color === "w" ? `${moveNum}.` : `${moveNum}...`;
+  document.getElementById("exp-question-box").style.display = "none";
+  document.getElementById("exp-explain-box").style.display = "block";
+  document.getElementById("exp-opening-qa").style.display = "none";
+  document.getElementById("exp-revealed-move").textContent = `Move: ${prefix} ${step.san}`;
+  document.getElementById("exp-why-text").textContent = step.why;
+  document.getElementById("status").textContent = `Theory Move: ${prefix} ${step.san}`;
 
-  const optsEl = document.getElementById("exp-q-options");
-  optsEl.innerHTML = "";
-  const shuffled = [...activeOptions].sort(() => Math.random() - 0.5);
-
-  shuffled.forEach((optText) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "opt-btn";
-    btn.textContent = optText;
-    btn.addEventListener("click", () => handleExplorerAnswer(btn, optText === activeCorrect, step));
-    optsEl.appendChild(btn);
-  });
+  const nextBtn = document.getElementById("exp-next-step-btn");
+  nextBtn.textContent = "Next Move →";
+  nextBtn.onclick = advanceExplorerStep;
 }
 
 function handleExplorerAnswer(btnEl, isCorrect, step) {
@@ -2484,8 +2471,17 @@ function renderCoachOpeningsList() {
   });
 }
 
-function startCoachMatch(course) {
+function startCoachMatch(course, skipBankPick = false) {
   if (typeof Chess === "undefined") return;
+  if (!skipBankPick) {
+    coachOpeningModal.classList.remove("active");
+    openStudySetPicker({
+      title: "Choose CSV Question Bank",
+      subtitle: `Pick a CSV study set for ${course.title}:`,
+      onSelect: () => startCoachMatch(course, true)
+    });
+    return;
+  }
   closeOnlineSocket(false);
   clearAllTimers();
   coachOpeningModal.classList.remove("active");

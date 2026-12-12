@@ -805,64 +805,68 @@ document.getElementById("download-template-btn").addEventListener("click", () =>
 });
 
 // --- Study Sets Library ---
-const BUILTIN_STUDY_SETS = [
-  {
-    name: "Chess Tactics & Rules Fundamentals",
-    tag: "Chess • 8 Qs",
-    raw: [
-      "What is a simultaneous attack on two pieces called? | Fork | Pin | Skewer | Discovered Attack",
-      "Which piece can only move on squares of one color? | Bishop | Knight | Rook | Queen",
-      "What is the maximum number of queens one side can have? | 9 | 1 | 2 | 8",
-      "What happens when a player has no legal moves and is not in check? | Stalemate | Checkmate | Castling | Perpetual Check",
-      "Which move attacks a valuable piece that must move, exposing a piece behind it? | Skewer | Pin | Fork | Outpost",
-      "How many pawns does each player start with? | 8 | 6 | 10 | 16",
-      "Which opening starts with 1. e4 e5 2. Nf3 Nc6 3. Bb5? | Ruy Lopez | Italian Game | Sicilian Defense | French Defense",
-      "What is the value of a standard Rook in pawns? | 5 | 3 | 9 | 1"
-    ].join("\n")
-  },
-  {
-    name: "World Capitals & Geography",
-    tag: "Geography • 6 Qs",
-    raw: [
-      "What is the capital city of Japan? | Tokyo | Kyoto | Osaka | Seoul",
-      "Which river is the longest in South America? | Amazon River | Nile River | Mississippi River | Danube River",
-      "What is the capital of Australia? | Canberra | Sydney | Melbourne | Perth",
-      "Which desert is the largest hot desert in the world? | Sahara | Gobi | Mojave | Atacama",
-      "What is the capital of Canada? | Ottawa | Toronto | Vancouver | Montreal",
-      "Mount Everest lies on the border of Nepal and which country? | China | India | Bhutan | Pakistan"
-    ].join("\n")
-  },
-  {
-    name: "Biology & Cell Science",
-    tag: "Science • 6 Qs",
-    raw: [
-      "Which organelle generates most of a eukaryotic cell's ATP? | Mitochondrion | Ribosome | Golgi Apparatus | Lysosome",
-      "What molecule carries genetic instructions in living organisms? | DNA | Glucose | Hemoglobin | Cellulose",
-      "During which phase of mitosis do sister chromatids separate? | Anaphase | Prophase | Metaphase | Telophase",
-      "What gas do plants absorb from the atmosphere during photosynthesis? | Carbon Dioxide | Nitrogen | Oxygen | Methane",
-      "Which macromolecule is made of amino acid monomers? | Protein | Lipid | Nucleic Acid | Carbohydrate",
-      "What is the diffusion of water across a selectively permeable membrane called? | Osmosis | Active Transport | Endocytosis | Exocytosis"
-    ].join("\n")
-  }
-];
-
 const setsModal = document.getElementById("sets-modal");
-document.getElementById("browse-sets-btn").addEventListener("click", () => {
+
+function openStudySetPicker({ title = "Study Sets Library", subtitle = "Select a CSV set to load into your Question Bank:", onSelect = null } = {}) {
+  const titleEl = setsModal.querySelector("h2");
+  const descEl = setsModal.querySelector("p");
+  if (titleEl) titleEl.textContent = title;
+  if (descEl) descEl.textContent = subtitle;
+
   const listEl = document.getElementById("bank-sets-list");
-  listEl.innerHTML = "";
-  BUILTIN_STUDY_SETS.forEach((s) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "set-item-btn";
-    btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag)}</span>`;
-    btn.addEventListener("click", () => {
-      document.getElementById("bank-input").value = s.raw;
-      loadBankFromText(s.raw, s.name);
-      setsModal.classList.remove("active");
-    });
-    listEl.appendChild(btn);
-  });
+  listEl.innerHTML = `<div style="color:#94a3b8; font-size:13.5px; text-align:center; padding:16px;">Loading CSV study sets...</div>`;
   setsModal.classList.add("active");
+
+  const renderSets = (publicSets) => {
+    listEl.innerHTML = "";
+    const combined = [];
+    const seenNames = new Set();
+
+    (publicSets || []).forEach((s) => {
+      if (!seenNames.has(s.name.toLowerCase())) {
+        seenNames.add(s.name.toLowerCase());
+        combined.push({ name: s.name, tag: `CSV • ${s.tag}`, raw: s.raw });
+      }
+    });
+
+    if (hasCustomBank && activeBankName && activeBankRaw && !seenNames.has(activeBankName.toLowerCase())) {
+      combined.push({
+        name: activeBankName,
+        tag: `Custom • ${questionBank.length} Qs`,
+        raw: activeBankRaw
+      });
+    }
+
+    if (!combined.length) {
+      listEl.innerHTML = `<div style="color:#fda4af; font-size:13.5px; text-align:center; padding:16px;">No CSV study sets found in <code>public/sets</code>.</div>`;
+      return;
+    }
+
+    combined.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "set-item-btn";
+      btn.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="set-item-tag">${escapeHtml(s.tag)}</span>`;
+      btn.addEventListener("click", () => {
+        const bankInput = document.getElementById("bank-input");
+        if (bankInput) bankInput.value = s.raw;
+        loadBankFromText(s.raw, s.name);
+        setsModal.classList.remove("active");
+        if (typeof onSelect === "function") onSelect(s);
+      });
+      listEl.appendChild(btn);
+    });
+  };
+
+  if (typeof fetchOnlinePublicSets === "function") {
+    fetchOnlinePublicSets().then(renderSets).catch(() => renderSets([]));
+  } else {
+    renderSets([]);
+  }
+}
+
+document.getElementById("browse-sets-btn").addEventListener("click", () => {
+  openStudySetPicker();
 });
 document.getElementById("close-sets-btn").addEventListener("click", () => setsModal.classList.remove("active"));
 
