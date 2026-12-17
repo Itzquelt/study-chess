@@ -790,10 +790,9 @@ document.getElementById("load-bank-btn").addEventListener("click", () => {
 
 document.getElementById("download-template-btn").addEventListener("click", () => {
   const csvTemplate = [
-    '"Blooket Import Template"',
-    '"Question #","Question Text","Answer 1","Answer 2","Answer 3","Answer 4","Time Limit (sec)","Correct Answer(s)"',
-    '1,"What is the only piece that cannot be captured?","King","Queen","Rook","Pawn",20,"1"',
-    '2,"Which square does the White Queen start on?","d1","e1","d8","e8",20,"1"'
+    'Question #,Question Text,Answer 1,Answer 2,Answer 3 (Optional),Answer 4 (Optional),Time Limit (sec) (Max: 300 seconds),Correct Answer(s) (Only include Answer #)',
+    '1,What port does HTTPS use by default?,443,80,22,53,20,1',
+    '2,Which protocol assigns IP addresses automatically?,DHCP,DNS,ARP,ICMP,20,1'
   ].join("\n");
   const blob = new Blob([csvTemplate], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
