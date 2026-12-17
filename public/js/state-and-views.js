@@ -789,18 +789,12 @@ document.getElementById("load-bank-btn").addEventListener("click", () => {
 });
 
 document.getElementById("download-template-btn").addEventListener("click", () => {
-  const csvTemplate = [
-    'Question #,Question Text,Answer 1,Answer 2,Answer 3 (Optional),Answer 4 (Optional),Time Limit (sec) (Max: 300 seconds),Correct Answer(s) (Only include Answer #)',
-    '1,What port does HTTPS use by default?,443,80,22,53,20,1',
-    '2,Which protocol assigns IP addresses automatically?,DHCP,DNS,ARP,ICMP,20,1'
-  ].join("\n");
-  const blob = new Blob([csvTemplate], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = "stellarr_blooket_template.csv";
+  a.href = "/sets/fixed_blooket_template.csv";
+  a.download = "fixed_blooket_template.csv";
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
 });
 
 // --- Study Sets Library ---
