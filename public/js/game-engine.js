@@ -2827,6 +2827,11 @@ function connectRoomWebSocket(roomCode, isHost, studySet = null) {
     try { msg = JSON.parse(ev.data); } catch (e) { return; }
 
     if (msg.t === "start") {
+      const joinBtn = document.getElementById("submit-join-btn");
+      if (joinBtn) {
+        joinBtn.disabled = false;
+        joinBtn.textContent = "Join Match";
+      }
       onlineModal.classList.remove("active");
       if (msg.setRaw) loadBankFromText(msg.setRaw, msg.setName || "Online Match Set", false);
       startOnlineMatch(msg);
@@ -2863,6 +2868,23 @@ function connectRoomWebSocket(roomCode, isHost, studySet = null) {
       handleMatchFinished(`${winnerSide} wins on time!`, winnerSide);
     } else if (msg.t === "error") {
       document.getElementById("online-join-error").textContent = msg.message || "Room unavailable.";
+      const joinBtn = document.getElementById("submit-join-btn");
+      if (joinBtn) {
+        joinBtn.disabled = false;
+        joinBtn.textContent = "Join Match";
+      }
+    }
+  });
+
+  ws.addEventListener("error", () => {
+    const errEl = document.getElementById("online-join-error");
+    if (errEl && !errEl.textContent) {
+      errEl.textContent = "Connection failed. Please try again.";
+    }
+    const joinBtn = document.getElementById("submit-join-btn");
+    if (joinBtn) {
+      joinBtn.disabled = false;
+      joinBtn.textContent = "Join Match";
     }
   });
 
@@ -2870,6 +2892,11 @@ function connectRoomWebSocket(roomCode, isHost, studySet = null) {
     if (onlinePingTimer) {
       clearInterval(onlinePingTimer);
       onlinePingTimer = null;
+    }
+    const joinBtn = document.getElementById("submit-join-btn");
+    if (joinBtn && !gameStarted) {
+      joinBtn.disabled = false;
+      joinBtn.textContent = "Join Match";
     }
   });
 }
@@ -2893,12 +2920,24 @@ document.getElementById("copy-code-btn").addEventListener("click", () => {
 });
 
 document.getElementById("submit-join-btn").addEventListener("click", () => {
+  const errEl = document.getElementById("online-join-error");
+  const joinBtn = document.getElementById("submit-join-btn");
   const code = document.getElementById("join-room-code").value.trim().toUpperCase();
   if (code.length !== 5) {
-    document.getElementById("online-join-error").textContent = "Please enter a valid 5-character code.";
+    errEl.textContent = "Please enter a valid 5-character code.";
     return;
   }
+  errEl.textContent = "";
+  joinBtn.disabled = true;
+  joinBtn.textContent = "Joining...";
   connectRoomWebSocket(code, false, null);
+});
+
+document.getElementById("join-room-code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("submit-join-btn").click();
+  }
 });
 
 function startOnlineMatch(msg) {
